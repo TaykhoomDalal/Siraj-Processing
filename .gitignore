@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+
+data/
+hf-release/
+release_manifest.json
+MPRA/*.parquet
+Variant-Pairs/*.parquet
+Saturation-Mutagenesis/*.parquet
