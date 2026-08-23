@@ -47,14 +47,13 @@ Each logical dataset owns its processor and documentation. Shared downloads,
 whole-release orchestration, verification, and Hub packaging stay under
 `scripts/`.
 
-## Processing contract
+## Data conventions
 
 - Preserve every released assay row, the ordered curated/full Arrow schemas,
   and source-native targets. Do not invent generic targets, genomic loci,
   train/validation/test assignments, or official metrics.
-- Cell-line files are physical access partitions only. The concise
-  assay-family entries under `manifest.json` → `contracts` record `null` for
-  unknown official ML splits and metrics.
+- Cell-line files are physical access partitions only. They are not
+  train/validation/test splits.
 - Exact stored sequences are: MPRA allele-1/allele-2 inserts from Nature
   Supplementary Table 2; variant-pair `RR`/`AR`/`RA`/`AA` inserts from
   Supplementary Table 18; and saturation constructs from
@@ -67,10 +66,8 @@ whole-release orchestration, verification, and Hub packaging stay under
   variant-pair `pair_id`, and saturation `parent_context_id` (or at least
   `background_id`).
 - Raw downloads, extracted inputs, and generated Parquets are gitignored.
-  `manifest.json` is the only manifest: `sources` pins downloads and extracted
-  members, `outputs` records processing identity and Parquet contracts, and
-  `contracts` records assay sequence, target, grouping, evaluation, partition,
-  and coordinate semantics. No runtime or Hugging Face manifest is generated.
+  `manifest.json` is used internally by the downloader and verifier to pin
+  sources and generated outputs. No Hugging Face manifest is generated.
 - Parquets are atomically replaced file-by-file and `manifest.json` is written
   last. Whole-directory processing staging is intentionally avoided because
   the release spans large assay-owned directories; closed-world verification
@@ -160,7 +157,7 @@ bash scripts/run_all.sh --full
 
 That one command downloads every required official input, extracts the four
 source tables, writes the twelve curated Parquets and twelve full archival
-siblings, and verifies the closed output contract. It invokes Python through
+siblings, and verifies the complete output set. It invokes Python through
 the named `siraj-processing` Mamba environment rather than the caller's
 ambient interpreter.
 
@@ -200,8 +197,8 @@ The full build downloads about 1.13 GB and processes a 2.31 GB uncompressed
 MPRA table. Downloads use three bounded attempts, a 300-second timeout per
 attempt, exact byte/SHA-256 validation, and atomic replacement.
 
-Raw/generated data are gitignored. `manifest.json` is the single root
-source/output/contract record.
+Raw/generated data are gitignored. `manifest.json` is used by the scripts to
+validate source and output files.
 
 ## Oligo adapters
 
@@ -266,8 +263,7 @@ manifests, full Parquets, and stale sidecars are never copied.
 mamba run --name siraj-processing python scripts/verify_outputs.py
 ```
 
-The default verifier validates `manifest.json` sections `sources`, `outputs`,
-and `contracts`, then checks every curated and manifest-declared full Parquet
+The default verifier checks every curated and declared full Parquet
 against tracked hashes, byte sizes, row counts, and ordered Arrow schemas. It
 also rejects undeclared files in the output directories. Use `--curated-only`
 only as an explicit opt-out from reading the full files.
