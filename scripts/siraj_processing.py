@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections import defaultdict
 from pathlib import Path
@@ -22,33 +23,18 @@ from common import (
 )
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DATA_ROOT = ROOT / "data"
-SOURCE_ROOT = DATA_ROOT / "source"
-
-SOURCE_FILES = {
-    "core_mpra.txt.gz": (
-        "87f842579dc82ce9cabb3f0cc92cf18e595b7238aed93585fd1f78f81e49be4e"
-    ),
-    "haplos_master_table.txt.gz": (
-        "b6153ea0cf2dbefd18617ce2b29b85f924818af533de665e5f12ce781d69fee4"
-    ),
-    "satmut.txt.gz": (
-        "1e730c72325670856fdee67671e89ebc87874918299cb14dcb98407722ac3fd1"
-    ),
-    "satmut_sequences.txt.gz": (
-        "dd0080c8d451710e766e6b2dadb35e952da680183d47eb5775adc7fbaf91dea0"
-    ),
-    "41586_2026_10121_MOESM9_ESM.xlsx": (
-        "92929b4cef82797237c4c2be770feb744daa97255ac6dbfe3d53d5a34c996fbb"
-    ),
-    "41586_2026_10121_MOESM4_ESM.xlsx": (
-        "4b6e20d1789021ee8f11f57af366a65680d25496de9351a9e781e9424716d824"
-    ),
-    "41586_2026_10121_MOESM5_ESM.xlsx": (
-        "3e62a3876b70e9c75951df26ed09ba552c3ba6f9f3b318934c1b01a5a42403b1"
-    ),
-}
+MANIFEST_NAME = "manifest.json"
+MANIFEST = ROOT / MANIFEST_NAME
+PROCESSING_FILES = (
+    "scripts/common.py",
+    "scripts/siraj_processing.py",
+    "scripts/process.py",
+)
+ENVIRONMENT_NAME = "siraj-processing"
+ENVIRONMENT_SPEC = "environment.yml"
+ENVIRONMENT_LOCK = "environment-lock-linux-64.txt"
 
 CELL_TYPES = ("A549", "HCT116", "HEPG2", "K562", "SKNSH")
 SATURATION_CELL_TYPES = ("HEPG2", "K562")
@@ -412,6 +398,220 @@ EXPECTED_ROWS = {
     "variant_pairs": 33_820,
     "saturation": 454_092,
 }
+ASSAY_CONTRACTS = {
+    "mpra": {
+        "sequence_columns": [
+            {
+                "name": "sequence",
+                "source": (
+                    "Nature Supplementary Table 2 allele-1 designed insert"
+                ),
+            },
+            {
+                "name": "alt_sequence",
+                "source": (
+                    "Nature Supplementary Table 2 allele-2 designed insert"
+                ),
+            },
+        ],
+        "target_columns": {
+            "primary": ["log2_skew", "label"],
+            "auxiliary": [
+                "log2_skew_se",
+                "log2_skew_log_padj",
+                "ref_activity",
+                "ref_activity_se",
+                "alt_activity",
+                "alt_activity_se",
+                "is_active",
+            ],
+        },
+        "access_partition": {
+            "column": "cell_line",
+            "kind": "physical_access_partition",
+            "is_machine_learning_split": False,
+        },
+        "grouping_ids": [
+            {
+                "column": "pair_id",
+                "unit": (
+                    "assay measurement (variant, cell_line, library, assay_id)"
+                ),
+            },
+            {
+                "column": "variant",
+                "unit": "stronger variant-held-out grouping",
+            },
+        ],
+        "evaluation_status": {
+            "known": [
+                "published_assay_targets",
+                "published_cell_line_access_partitions",
+            ],
+            "unknown": [
+                "official_ml_split",
+                "official_evaluation_metric",
+            ],
+            "official_ml_split": None,
+            "official_evaluation_metric": None,
+        },
+        "coordinate_limitations": [
+            (
+                "variant-like identifiers come from heterogeneous cohorts "
+                "without one uniform per-row assembly"
+            ),
+            (
+                "hg38_variant is released source metadata and is not locally "
+                "re-derived or independently validated"
+            ),
+        ],
+    },
+    "variant_pairs": {
+        "sequence_columns": [
+            {
+                "name": "sequence",
+                "source": "Nature Supplementary Table 18 RR designed insert",
+            },
+            {
+                "name": "altref_sequence",
+                "source": "Nature Supplementary Table 18 AR designed insert",
+            },
+            {
+                "name": "refalt_sequence",
+                "source": "Nature Supplementary Table 18 RA designed insert",
+            },
+            {
+                "name": "altalt_sequence",
+                "source": "Nature Supplementary Table 18 AA designed insert",
+            },
+        ],
+        "target_columns": {
+            "primary": ["interaction_log2_skew", "label"],
+            "auxiliary": [
+                "interaction_log2_skew_se",
+                "interaction_log2_skew_padj",
+                "altref_log2_skew",
+                "refalt_log2_skew",
+                "altalt_log2_skew",
+                "altref_log2_skew_se",
+                "refalt_log2_skew_se",
+                "altalt_log2_skew_se",
+                "refref_activity",
+                "altref_activity",
+                "refalt_activity",
+                "altalt_activity",
+                "refref_is_active",
+                "altref_is_active",
+                "refalt_is_active",
+                "altalt_is_active",
+                "altref_label",
+                "refalt_label",
+                "altalt_label",
+                "any_active",
+                "any_emvar",
+            ],
+        },
+        "access_partition": {
+            "column": "cell_line",
+            "kind": "physical_access_partition",
+            "is_machine_learning_split": False,
+        },
+        "grouping_ids": [
+            {
+                "column": "pair_id",
+                "unit": (
+                    "design (variant1, variant2, center_variant, window); "
+                    "keep together across cell lines and libraries"
+                ),
+            },
+        ],
+        "evaluation_status": {
+            "known": [
+                "published_assay_targets",
+                "published_cell_line_access_partitions",
+            ],
+            "unknown": [
+                "official_ml_split",
+                "official_evaluation_metric",
+            ],
+            "official_ml_split": None,
+            "official_evaluation_metric": None,
+        },
+        "coordinate_limitations": [
+            (
+                "variant1 and variant2 are source-native coordinate-like "
+                "design identifiers without a validated uniform assembly"
+            ),
+            (
+                "distance is source-released design metadata and is not "
+                "recomputed from assembly-validated loci"
+            ),
+        ],
+    },
+    "saturation": {
+        "sequence_columns": [
+            {
+                "name": "sequence",
+                "source": "exact construct sequence from satmut_sequences.txt.gz",
+            },
+        ],
+        "target_columns": {
+            "primary": ["log2_skew"],
+            "auxiliary": [
+                "log2_skew_se",
+                "log2_skew_fdr",
+                "activity",
+                "activity_se",
+                "activity_padj",
+                "baseline_activity",
+                "baseline_activity_se",
+                "posterior_log2_skew",
+                "posterior_activity",
+            ],
+        },
+        "access_partition": {
+            "column": "cell_line",
+            "kind": "physical_access_partition",
+            "is_machine_learning_split": False,
+        },
+        "grouping_ids": [
+            {
+                "column": "parent_context_id",
+                "unit": "mutation family for family-held-out evaluation",
+            },
+            {
+                "column": "background_id",
+                "unit": "exact assayed allele/window background",
+            },
+            {
+                "column": "pair_id",
+                "unit": "exact construct repeated across cell lines",
+            },
+        ],
+        "evaluation_status": {
+            "known": [
+                "published_assay_targets",
+                "published_cell_line_access_partitions",
+            ],
+            "unknown": [
+                "official_ml_split",
+                "official_evaluation_metric",
+            ],
+            "official_ml_split": None,
+            "official_evaluation_metric": None,
+        },
+        "coordinate_limitations": [
+            (
+                "chrom and pos are source-native genomic-like metadata "
+                "without an independently validated assembly"
+            ),
+            (
+                "pos is not an oligo index; mutation_position is one-based "
+                "inside sequence and is focal metadata on m0 baselines"
+            ),
+        ],
+    },
+}
 ADAPTER_LENGTH = 15
 FORWARD_PRIMER = "GCCAGAACATTTCTCTGGCCTAACTGGCCGCTTGACG"
 REVERSE_PRIMER = (
@@ -426,17 +626,137 @@ THREE_PRIME_ADAPTER = "GCAGGAGCCGCAGTG".translate(
 )[::-1]
 
 
-def validate_sources(data_root: Path = DATA_ROOT) -> dict[str, str]:
+def file_identity(path: Path) -> dict[str, Any]:
+    require(path.is_file(), f"missing provenance file: {path}")
+    return {
+        "bytes": path.stat().st_size,
+        "sha256": sha256(path),
+    }
+
+
+def load_manifest() -> dict[str, Any]:
+    require(MANIFEST.is_file(), f"missing {MANIFEST_NAME}")
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    require(
+        manifest.get("manifest_version") == 3,
+        "unsupported unified manifest version",
+    )
+    require(
+        {"sources", "outputs", "contracts"} <= set(manifest),
+        "unified manifest sections are incomplete",
+    )
+    sources = manifest["sources"]
+    require(
+        isinstance(sources.get("assets"), dict)
+        and isinstance(sources.get("extracted_members"), dict),
+        "invalid source manifest sections",
+    )
+    for name, record in sources["assets"].items():
+        require(
+            {"bytes", "download_path", "sha256", "url"} <= set(record),
+            f"incomplete source asset record: {name}",
+        )
+        for field in ("download_path", "source_path"):
+            if field not in record:
+                continue
+            path = Path(record[field])
+            require(
+                not path.is_absolute() and ".." not in path.parts,
+                f"unsafe source manifest path: {path}",
+            )
+        require(
+            isinstance(record["bytes"], int)
+            and record["bytes"] > 0
+            and len(record["sha256"]) == 64,
+            f"invalid source asset identity: {name}",
+        )
+    for name, record in sources["extracted_members"].items():
+        require(
+            {"archive", "bytes", "member", "sha256", "source_path"}
+            <= set(record),
+            f"incomplete extracted-member record: {name}",
+        )
+        require(
+            record["archive"] in sources["assets"],
+            f"unknown source archive: {record['archive']}",
+        )
+        path = Path(record["source_path"])
+        require(
+            not path.is_absolute() and ".." not in path.parts,
+            f"unsafe extracted source path: {path}",
+        )
+        require(
+            isinstance(record["bytes"], int)
+            and record["bytes"] > 0
+            and len(record["sha256"]) == 64,
+            f"invalid extracted source identity: {name}",
+        )
+    return manifest
+
+
+def source_file_records() -> dict[str, dict[str, Any]]:
+    sources = load_manifest()["sources"]
+    records = {}
+    for record in sources["assets"].values():
+        if "source_path" in record:
+            records[record["source_path"]] = record
+    for record in sources["extracted_members"].values():
+        require(
+            record["source_path"] not in records,
+            f"duplicate source path: {record['source_path']}",
+        )
+        records[record["source_path"]] = record
+    return records
+
+
+def processing_identity() -> dict[str, Any]:
+    return {
+        "implementation": {
+            "entrypoint": "scripts/process.py",
+            "files": {
+                relative: file_identity(ROOT / relative)
+                for relative in PROCESSING_FILES
+            },
+        },
+        "environment": {
+            "name": ENVIRONMENT_NAME,
+            "platform": "linux-64",
+            "spec": {
+                "path": ENVIRONMENT_SPEC,
+                **file_identity(ROOT / ENVIRONMENT_SPEC),
+            },
+            "lock": {
+                "path": ENVIRONMENT_LOCK,
+                "format": "conda-explicit-sha256",
+                **file_identity(ROOT / ENVIRONMENT_LOCK),
+            },
+        },
+    }
+
+
+def validate_sources(data_root: Path = DATA_ROOT) -> dict[str, dict[str, Any]]:
     observed = {}
-    for name, expected in SOURCE_FILES.items():
-        path = data_root / "source" / name
+    for relative_text, expected in source_file_records().items():
+        relative = Path(relative_text)
+        require(
+            not relative.is_absolute() and ".." not in relative.parts,
+            f"unsafe source path: {relative}",
+        )
+        path = data_root / relative
         require(path.is_file(), f"missing source file: {path}")
+        require(
+            path.stat().st_size == expected["bytes"],
+            f"{path}: expected {expected['bytes']} bytes",
+        )
         digest = sha256(path)
         require(
-            digest == expected,
-            f"{path}: expected sha256 {expected}, got {digest}",
+            digest == expected["sha256"],
+            f"{path}: expected sha256 {expected['sha256']}, got {digest}",
         )
-        observed[f"data/source/{name}"] = digest
+        observed[f"data/{relative.as_posix()}"] = {
+            "bytes": path.stat().st_size,
+            "sha256": digest,
+        }
     return observed
 
 
@@ -670,6 +990,7 @@ def build_mpra_public(source: Path, target: Path) -> dict[str, Any]:
     )
     write_parquet(public, target)
     return {
+        "bytes": target.stat().st_size,
         "rows": len(public),
         "unique_measurements": len(keys),
         "maximum_measurement_context_count": int(context_counts.max()),
@@ -710,6 +1031,7 @@ def process_mpra(
     skew_nonidentical = 0
     skew_abs_sum = 0.0
     skew_max_abs = 0.0
+    skew_log_padj_positive_infinity_rows = 0
     source_index = 0
     try:
         for frame in pd.read_csv(
@@ -733,6 +1055,14 @@ def process_mpra(
             skew_max_abs = max(
                 skew_max_abs,
                 float(np.max(np.abs(skew_difference), initial=0.0)),
+            )
+            skew_log_padj_positive_infinity_rows += int(
+                np.isposinf(
+                    frame["Skew_logPadj"].to_numpy(
+                        dtype=float,
+                        na_value=np.nan,
+                    )
+                ).sum()
             )
             frame = frame.merge(
                 sequences,
@@ -786,6 +1116,10 @@ def process_mpra(
         and skew_nonidentical == EXPECTED_ROWS["mpra"],
         "full-MPRA skew unexpectedly became a direct activity subtraction",
     )
+    require(
+        skew_log_padj_positive_infinity_rows == 412,
+        "MPRA positive-infinity significance count changed",
+    )
     require(set(writers) == set(CELL_TYPES), "MPRA cell partitions changed")
     records = {}
     full_records = {}
@@ -817,11 +1151,9 @@ def process_mpra(
                 "unique_variants": len(variants[cell]),
                 "cohorts": sorted(cohorts[cell]),
                 "libraries": sorted(libraries[cell]),
+                "bytes": full_path.stat().st_size,
                 "sha256": sha256(full_path),
             }
-    records["schema"] = schema_record(
-        output_root / "MPRA/mpra-a549.parquet"
-    )
     result = {
         "description": (
             "Curated single-variant MPRA association records, partitioned by "
@@ -854,11 +1186,19 @@ def process_mpra(
                 skew_abs_sum / skew_rows
             ),
             "maximum_absolute_direct_subtraction_difference": skew_max_abs,
+            "log2_skew_log_padj_positive_infinity_rows": (
+                skew_log_padj_positive_infinity_rows
+            ),
+        },
+        "arrow_schemas": {
+            "curated": schema_record(
+                output_root / "MPRA/mpra-a549.parquet"
+            ),
         },
         "partitions": records,
     }
     if full:
-        full_records["schema"] = schema_record(
+        result["arrow_schemas"]["full"] = schema_record(
             output_root / "MPRA/mpra-a549-full.parquet"
         )
         result["full_partitions"] = full_records
@@ -1024,6 +1364,28 @@ def process_variant_pairs(
         maximum_interaction_error <= 1e-10,
         "variant-pair normalized-skew identity changed",
     )
+    nonreference_active = frame[
+        ["altref_active", "refalt_active", "altalt_active"]
+    ].any(axis=1)
+    any_state_active = frame[
+        [
+            "refref_active",
+            "altref_active",
+            "refalt_active",
+            "altalt_active",
+        ]
+    ].any(axis=1)
+    require(
+        frame["any_active"].equals(nonreference_active),
+        "variant-pair any_active no longer excludes the RR baseline",
+    )
+    require(
+        frame["any_active_update"].equals(any_state_active),
+        "variant-pair any_active_update no longer covers all four states",
+    )
+    rr_only_active_rows = int(
+        (frame["refref_active"] & ~nonreference_active).sum()
+    )
     require(
         set(frame["cell_type"].unique()) == set(CELL_TYPES),
         "pair cell partitions changed",
@@ -1051,6 +1413,7 @@ def process_variant_pairs(
             "rows": len(public),
             "unique_designs": int(selected["design_id"].nunique()),
             "libraries": sorted(selected["library"].dropna().unique().tolist()),
+            "bytes": path.stat().st_size,
             "sha256": sha256(path),
         }
         if full:
@@ -1067,11 +1430,9 @@ def process_variant_pairs(
                 "libraries": sorted(
                     selected["library"].dropna().unique().tolist()
                 ),
+                "bytes": full_path.stat().st_size,
                 "sha256": sha256(full_path),
             }
-    partitions["schema"] = schema_record(
-        output_root / "Variant-Pairs/variant-pairs-a549.parquet"
-    )
     result = {
         "description": (
             "Curated four-state variant-pair measurements joined to official "
@@ -1090,11 +1451,27 @@ def process_variant_pairs(
                 "- refalt_log2Skew"
             ),
             "maximum_absolute_error": maximum_interaction_error,
+            "any_active_definition": (
+                "altref_active OR refalt_active OR altalt_active; "
+                "RR baseline excluded"
+            ),
+            "any_active_update_definition": (
+                "refref_active OR altref_active OR refalt_active "
+                "OR altalt_active"
+            ),
+            "rr_only_active_rows": rr_only_active_rows,
+        },
+        "arrow_schemas": {
+            "curated": schema_record(
+                output_root
+                / "Variant-Pairs"
+                / "variant-pairs-a549.parquet"
+            ),
         },
         "partitions": partitions,
     }
     if full:
-        full_partitions["schema"] = schema_record(
+        result["arrow_schemas"]["full"] = schema_record(
             output_root
             / "Variant-Pairs"
             / "variant-pairs-a549-full.parquet"
@@ -1230,6 +1607,7 @@ def process_saturation(
             "rows": len(public),
             "unique_constructs": int(selected["ID"].nunique()),
             "parent_contexts": int(selected["sat_ref_parent"].nunique()),
+            "bytes": path.stat().st_size,
             "sha256": sha256(path),
         }
         if full:
@@ -1246,11 +1624,9 @@ def process_saturation(
                 "parent_contexts": int(
                     selected["sat_ref_parent"].nunique()
                 ),
+                "bytes": full_path.stat().st_size,
                 "sha256": sha256(full_path),
             }
-    partitions["schema"] = schema_record(
-        output_root / "Saturation-Mutagenesis/saturation-hepg2.parquet"
-    )
     result = {
         "description": (
             "Curated saturation-mutagenesis effects joined to exact assayed "
@@ -1273,10 +1649,17 @@ def process_saturation(
             "formula": "log2Skew = log2FC - log2FC_baseline",
             "maximum_absolute_error": maximum_skew_error,
         },
+        "arrow_schemas": {
+            "curated": schema_record(
+                output_root
+                / "Saturation-Mutagenesis"
+                / "saturation-hepg2.parquet"
+            ),
+        },
         "partitions": partitions,
     }
     if full:
-        full_partitions["schema"] = schema_record(
+        result["arrow_schemas"]["full"] = schema_record(
             output_root
             / "Saturation-Mutagenesis"
             / "saturation-hepg2-full.parquet"
@@ -1290,6 +1673,7 @@ def build_all(
     data_root: Path = DATA_ROOT,
     full: bool = False,
 ) -> dict[str, Any]:
+    sources = load_manifest()["sources"]
     inputs_before = validate_sources(data_root)
     adapters = adapter_metadata(
         data_root / "source/41586_2026_10121_MOESM5_ESM.xlsx"
@@ -1303,33 +1687,30 @@ def build_all(
     }
     require(inputs_before == validate_sources(data_root), "source changed during build")
     manifest = {
-        "paper": {
-            "title": (
-                "Functional dissection of complex trait variants at "
-                "single-nucleotide resolution"
-            ),
-            "doi": "10.1038/s41586-026-10121-6",
-        },
-        "zenodo_record": "15297965",
-        "source_files": inputs_before,
-        "oligo_design": adapters,
-        "datasets": datasets,
-        "hugging_face": {
-            "recommended_repositories": {
-                "mpra": "siraj-mpra",
-                "variant_pairs": "siraj-variant-pairs",
-                "saturation": "siraj-saturation-mutagenesis",
+        "manifest_version": 3,
+        "sources": sources,
+        "outputs": {
+            "processing": processing_identity(),
+            "oligo_design": adapters,
+            "datasets": datasets,
+            "hugging_face": {
+                "recommended_repositories": {
+                    "mpra": "siraj-mpra",
+                    "variant_pairs": "siraj-variant-pairs",
+                    "saturation": "siraj-saturation-mutagenesis",
+                },
+                "recommended_collection": "Siraj regulatory variant datasets",
+                "splits": {
+                    "mpra": [cell_slug(cell) for cell in CELL_TYPES],
+                    "variant_pairs": [cell_slug(cell) for cell in CELL_TYPES],
+                    "saturation": [
+                        cell_slug(cell) for cell in SATURATION_CELL_TYPES
+                    ],
+                },
+                "cell_types_are_splits_not_train_test": True,
             },
-            "recommended_collection": "Siraj regulatory variant datasets",
-            "splits": {
-                "mpra": [cell_slug(cell) for cell in CELL_TYPES],
-                "variant_pairs": [cell_slug(cell) for cell in CELL_TYPES],
-                "saturation": [
-                    cell_slug(cell) for cell in SATURATION_CELL_TYPES
-                ],
-            },
-            "cell_types_are_splits_not_train_test": True,
         },
+        "contracts": ASSAY_CONTRACTS,
     }
-    write_json(output_root / "release_manifest.json", manifest)
+    write_json(output_root / MANIFEST_NAME, manifest)
     return manifest

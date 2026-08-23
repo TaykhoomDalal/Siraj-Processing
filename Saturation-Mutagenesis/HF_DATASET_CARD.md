@@ -20,8 +20,9 @@ The public table contains 39 selected columns. The complete 43-column source
 table remains reproducible with `--full` in the linked processing repository.
 
 The table supports motif-grammar, compensatory-edit, local dependency, and
-model-localization analyses. Cell-type names are convenient data splits, not
-machine-learning train/test partitions.
+model-localization analyses. Cell-type names are physical access partitions,
+not machine-learning train/test assignments. Group mutation families by
+`parent_context_id` (or at least `background_id`) for held-out evaluation.
 
 Public `log2_skew` is the source `log2Skew` and satisfies
 `log2_skew = activity - baseline_activity`.
@@ -41,6 +42,9 @@ If starting from a full synthesis sequence, trim `sequence[15:-15]`.
 `mutation_code == "m0"` rows, `mutation_position` and `mutation_base` are
 focal-variant metadata rather than an applied mutation.
 
+Sequences have source-native lengths 189, 192, 197, 199, or 200 bases. All
+9,472 rows marked as indel designs are retained without resizing.
+
 ## Columns
 
 | Column | Meaning |
@@ -55,9 +59,9 @@ focal-variant metadata rather than an applied mutation.
 | `allele` | Background allele state; pair backgrounds can contain two characters. |
 | `variant1`, `variant2` | First and optional second source variant identifiers. |
 | `center_variant`, `window` | Centered source variant and oligo-window placement. |
-| `chrom`, `pos` | Source chromosome and genomic position assigned to the saturation edit. |
+| `chrom`, `pos` | Source-native genomic-like metadata. This processing release does not independently validate a genome assembly, and `pos` is not an oligo index. |
 | `ref`, `alt`, `variant2_ref`, `variant2_alt` | Reference/alternate alleles for the first and optional second source variant. |
-| `mutation_position` | One-based edit position inside `sequence`; on `m0`, focal-variant metadata rather than an applied edit. |
+| `mutation_position` | One-based edit position inside `sequence`; this is distinct from source `pos`. On `m0`, it is focal-variant metadata rather than an applied edit. |
 | `mutation_base` | Base present at `mutation_position` for applied mutations; focal reference metadata on `m0`. |
 | `is_haplotype` | Whether the assayed background contains a variant pair. |
 | `mutation_code` | Mutation code; `m0` denotes the unmutated baseline. |
@@ -77,7 +81,8 @@ the redundant sequence length. It is not uploaded to this Hub repository.
 ## Processing and verification
 
 The complete downloader, sequence join, mutation-geometry checks, source
-hashes, and independent reconstruction verifier are available at:
+hashes, closed-world manifest verifier, and optional deterministic
+same-implementation reconstruction are available at:
 
 <https://github.com/TaykhoomDalal/Siraj-Processing/tree/main/Saturation-Mutagenesis>
 
@@ -89,4 +94,8 @@ single-nucleotide resolution*. Nature (2026).
 
 ## License
 
-CC BY-NC 4.0, following the official Zenodo data release.
+The generated Parquets derive from the CC BY-NC 4.0 Zenodo measurement and
+sequence tables. The processing implementation is MIT; consulted upstream
+GPL-3.0 analysis code is not copied into the dataset. Nature supplementary
+material has separate CC BY 4.0 terms and is documented component-by-component
+in the processing repository's `NOTICE.md`.

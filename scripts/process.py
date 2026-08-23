@@ -6,8 +6,18 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from siraj_processing import build_all
+
+
+def summarize(manifest: dict) -> dict:
+    return {
+        name: {
+            "rows": record["rows"],
+            "partitions": sorted(record["partitions"]),
+        }
+        for name, record in manifest["outputs"]["datasets"].items()
+    }
 
 
 def main() -> None:
@@ -21,17 +31,7 @@ def main() -> None:
     manifest = build_all(full=args.full)
     print(
         json.dumps(
-            {
-                name: {
-                    "rows": record["rows"],
-                    "partitions": sorted(
-                        key
-                        for key in record["partitions"]
-                        if key != "schema"
-                    ),
-                }
-                for name, record in manifest["datasets"].items()
-            },
+            summarize(manifest),
             indent=2,
             sort_keys=True,
         )

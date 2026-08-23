@@ -21,13 +21,23 @@ For `oligomut == "m0"`, no saturation edit was applied. The published
 not match the background sequence; those baseline rows are valid by
 definition.
 
+Source `pos` is genomic-like metadata and is not the oligo index. Public
+`mutation_position` is the released one-based position inside `sequence` for
+applied edits; no genome assembly is independently validated here.
+
 The standard files contain 39 primary design, sequence, activity, effect, and
 emVar columns. Public `log2_skew` is the source `log2Skew`. Use
 `python Saturation-Mutagenesis/process.py --full` to
 additionally write 43-column `saturation-*-full.parquet` files.
 `scripts/build_hf_release.py` copies only the standard curated files.
 
-See [`../DATASETS.md`](../DATASETS.md) for the difference between absolute
-activity, parent-relative skew, and empirical-Bayes effects.
+Public `log2_skew` is parent-relative and equals
+`activity - baseline_activity`; `posterior_log2_skew` is the separate
+empirical-Bayes shrunken effect.
 The stored sequences exclude synthesis adapters; see the top-level
 [`README.md`](../README.md#oligo-adapters).
+
+Construct sequences have lengths 189, 192, 197, 199, or 200 bases. All 9,472
+rows marked as indels are retained. Group held-out evaluations by
+`parent_context_id` (or at least `background_id`) so related mutations do not
+cross partitions; cell-line files are access partitions only.

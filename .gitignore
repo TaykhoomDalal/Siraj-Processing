@@ -6,7 +6,7 @@ __pycache__/
 
 data/
 hf-release/
-release_manifest.json
 MPRA/*.parquet
 Variant-Pairs/*.parquet
 Saturation-Mutagenesis/*.parquet
+/.siraj-verification-staging-*/

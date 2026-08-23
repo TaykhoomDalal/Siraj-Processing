@@ -12,32 +12,71 @@ and official Nature Supplementary Tables 2, 18, and 31, verifies exact byte
 sizes and SHA-256 hashes, and extracts only the four Zenodo source tables
 needed for these outputs.
 
-See [DATASETS.md](DATASETS.md) for what each assay measures, why it is useful,
-and the proposed Hugging Face organization.
+Each assay directory documents its experimental unit and schema.
+Repository-wide invariants and exceptions are documented below.
 
 ## Repository layout
 
 ```text
 MPRA/
+|-- HF_DATASET_CARD.md
 |-- process.py
 `-- README.md
 Variant-Pairs/
+|-- HF_DATASET_CARD.md
 |-- process.py
 `-- README.md
 Saturation-Mutagenesis/
+|-- HF_DATASET_CARD.md
 |-- process.py
 `-- README.md
 scripts/
+|-- common.py
 |-- download_data.py
 |-- process.py
+|-- siraj_processing.py
 |-- verify_outputs.py
 |-- build_hf_release.py
 `-- run_all.sh
+environment.yml
+environment-lock-linux-64.txt
+manifest.json
 ```
 
 Each logical dataset owns its processor and documentation. Shared downloads,
 whole-release orchestration, verification, and Hub packaging stay under
 `scripts/`.
+
+## Processing contract
+
+- Preserve every released assay row, the ordered curated/full Arrow schemas,
+  and source-native targets. Do not invent generic targets, genomic loci,
+  train/validation/test assignments, or official metrics.
+- Cell-line files are physical access partitions only. The concise
+  assay-family entries under `manifest.json` → `contracts` record `null` for
+  unknown official ML splits and metrics.
+- Exact stored sequences are: MPRA allele-1/allele-2 inserts from Nature
+  Supplementary Table 2; variant-pair `RR`/`AR`/`RA`/`AA` inserts from
+  Supplementary Table 18; and saturation constructs from
+  `satmut_sequences.txt.gz`. They exclude 15 bp synthesis adapters and are
+  never genome-re-extracted, padded, truncated, or forced to one length.
+- Coordinate-like source identifiers remain opaque where a uniform assembly
+  is unavailable. Sequence-geometry validation proves oligo consistency, not
+  reference-genome placement or liftover.
+- Recommended grouping is MPRA `pair_id` (or `variant` for variant holdout),
+  variant-pair `pair_id`, and saturation `parent_context_id` (or at least
+  `background_id`).
+- Raw downloads, extracted inputs, and generated Parquets are gitignored.
+  `manifest.json` is the only manifest: `sources` pins downloads and extracted
+  members, `outputs` records processing identity and Parquet contracts, and
+  `contracts` records assay sequence, target, grouping, evaluation, partition,
+  and coordinate semantics. No runtime or Hugging Face manifest is generated.
+- Parquets are atomically replaced file-by-file and `manifest.json` is written
+  last. Whole-directory processing staging is intentionally avoided because
+  the release spans large assay-owned directories; closed-world verification
+  detects mixed or stale sets. Hub releases do use fresh exact-allowlist
+  staging and same-filesystem replacement.
+- Rights remain component-specific; see [NOTICE.md](NOTICE.md).
 
 ## Outputs
 
@@ -86,46 +125,83 @@ MPRA, 115 for variant pairs, and 43 for saturation mutagenesis.
 | Variant pairs | 33,820 | 5 |
 | Saturation mutagenesis | 454,092 | 2 |
 
+Sequences are source-native assay inserts, not fixed-length genome windows.
+Current lengths are 73–200 bases for MPRA alleles, 181–200 for variant-pair
+states, and 189–200 for saturation constructs. Indel designs are preserved;
+9,472 saturation rows have `is_indel == True`.
+
+For machine-learning evaluation, group repeated biology rather than treating
+the cell-line files as ready-made splits: MPRA by `pair_id` (or `variant`),
+variant pairs by `pair_id`, and saturation mutation families by
+`parent_context_id`.
+
 ## Environment
 
 ```bash
 bash scripts/create_environment.sh
+# Exact audited Linux packages:
+bash scripts/create_environment.sh --locked
 mamba activate siraj-processing
 ```
 
+The default command solves `environment.yml`; `--locked` uses
+`environment-lock-linux-64.txt` and requires Linux x86-64. An optional
+environment name can be positional or passed with `--name`. There is no
+`requirements-lock.txt` because the environment has no pip-managed
+dependencies.
+
 ## Build
 
-Fresh standalone build:
-
-```bash
-bash scripts/run_all.sh
-```
-
-That one command downloads every required official input, extracts the four
-source tables, writes the twelve curated Parquets, and independently rebuilds
-them for verification.
-
-Add every released column without replacing the curated files:
+Fresh standalone full build:
 
 ```bash
 bash scripts/run_all.sh --full
 ```
 
+That one command downloads every required official input, extracts the four
+source tables, writes the twelve curated Parquets and twelve full archival
+siblings, and verifies the closed output contract. It invokes Python through
+the named `siraj-processing` Mamba environment rather than the caller's
+ambient interpreter.
+
+For a custom environment created with `scripts/create_environment.sh NAME`:
+
+```bash
+SIRAJ_PROCESSING_ENVIRONMENT=NAME bash scripts/run_all.sh --full
+```
+
+Explicitly omit the full archival siblings when storage is constrained:
+
+```bash
+bash scripts/run_all.sh --curated-only
+```
+
 Reuse the already downloaded official files:
 
 ```bash
-python scripts/download_data.py \
+mamba run --name siraj-processing python scripts/download_data.py \
   --reuse-preprocess /path/to/data_preprocess.zip \
   --reuse-satmut /path/to/data_satmut.zip \
   --reuse-mpra-supplement /path/to/41586_2026_10121_MOESM4_ESM.xlsx \
   --reuse-methods-supplement /path/to/41586_2026_10121_MOESM5_ESM.xlsx \
   --reuse-supplement /path/to/41586_2026_10121_MOESM9_ESM.xlsx
-python scripts/process.py --full
-python scripts/verify_outputs.py --full
+mamba run --name siraj-processing python scripts/process.py --full
+mamba run --name siraj-processing python scripts/verify_outputs.py
+```
+
+No-op full verification of already generated curated and full outputs (no
+download or processing step):
+
+```bash
+mamba run --name siraj-processing python scripts/verify_outputs.py
 ```
 
 The full build downloads about 1.13 GB and processes a 2.31 GB uncompressed
-MPRA table. Generated data are gitignored.
+MPRA table. Downloads use three bounded attempts, a 300-second timeout per
+attempt, exact byte/SHA-256 validation, and atomic replacement.
+
+Raw/generated data are gitignored. `manifest.json` is the single root
+source/output/contract record.
 
 ## Oligo adapters
 
@@ -159,7 +235,7 @@ The builder creates three Hub-ready repositories, one per assay schema:
 - `siraj-saturation-mutagenesis`.
 
 They can be grouped in one Hugging Face Collection. Cell types are represented
-as splits within each repository.
+as access splits within each repository, not train/test assignments.
 
 The standard assay files are the exact trimmed model-ready views copied by the
 Hub builder:
@@ -174,23 +250,36 @@ Optional `*-full.parquet` files are written alongside those standard files and
 retain all processed columns. They are never copied to the Hub release.
 
 ```bash
-python scripts/build_hf_release.py --output /path/to/hf-datasets/siraj
+mamba run --name siraj-processing python scripts/build_hf_release.py \
+  --output /path/to/hf-datasets/siraj
 ```
 
 This writes `siraj-mpra/`, `siraj-variant-pairs/`, and
 `siraj-saturation-mutagenesis/` under the requested output directory, each
-with its own dataset card and flat Parquet files.
+with exactly its dataset card and curated flat Parquet files. Each target is
+built in fresh staging and replaced from an exact allowlist; processing
+manifests, full Parquets, and stale sidecars are never copied.
 
 ## Verification
 
 ```bash
-python scripts/verify_outputs.py
+mamba run --name siraj-processing python scripts/verify_outputs.py
 ```
 
-The verifier rebuilds all twelve curated Parquet files from the pinned sources
-in a temporary directory and requires exact manifests and file hashes. After a
-full build, `python scripts/verify_outputs.py --full` also reconstructs and
-compares every full-column sibling.
+The default verifier validates `manifest.json` sections `sources`, `outputs`,
+and `contracts`, then checks every curated and manifest-declared full Parquet
+against tracked hashes, byte sizes, row counts, and ordered Arrow schemas. It
+also rejects undeclared files in the output directories. Use `--curated-only`
+only as an explicit opt-out from reading the full files.
+
+```bash
+mamba run --name siraj-processing python scripts/verify_outputs.py \
+  --reconstruct
+```
+
+`--reconstruct` additionally rebuilds in repository-local staging and compares
+exact outputs. This is deterministic same-implementation reconstruction, not
+verification by an independent oracle.
 
 It also enforces the published measurement definitions:
 
@@ -200,11 +289,30 @@ It also enforces the published measurement definitions:
   `*_log2Skew` values; and
 - saturation `log2Skew` must equal `log2FC - log2FC_baseline`.
 
+Curated variant-pair `any_active` is the OR of `AR`, `RA`, and `AA` and
+intentionally excludes the `RR` baseline; the full-only source field
+`any_active_update` includes all four states.
+
 The latter two transformations are exactly reproducible from released
 processed columns. The upstream full-MPRA paired fit is not independently
-recreated from raw sequencing reads because the released paper pipeline starts
-from fitted RDS/result objects rather than a complete raw barcode-to-model
-workflow.
+recreated from a separate raw-read oracle because the released paper pipeline
+starts from fitted RDS/result objects rather than a complete raw
+barcode-to-model workflow.
+
+The MPRA significance field contains 412 source-native positive infinities in
+`log2_skew_log_padj`. They are preserved without clipping. Consumers that
+cannot ingest infinities should mask the feature and retain an infinity
+indicator.
+
+## Coordinate limitations
+
+The cohorts do not expose one uniform assembly contract. Coordinate-like MPRA
+and variant-pair identifiers remain source-native metadata and are not treated
+as validated loci. The released MPRA `hg38_variant` field is preserved when
+present but is not locally re-derived. Saturation `pos` is source genomic-like
+metadata, whereas `mutation_position` is a one-based position inside the
+assayed oligo. On `m0`, it is focal-variant metadata rather than an applied
+edit. Sequence-geometry checks do not establish genome assembly.
 
 ## Sources
 
@@ -221,5 +329,7 @@ workflow.
 
 ## License
 
-Processing code is MIT licensed. Source and generated data retain their
-original terms; see [NOTICE.md](NOTICE.md).
+Processing code is MIT licensed. Zenodo data are CC BY-NC 4.0, official Nature
+supplements are CC BY 4.0, and the consulted upstream analysis code is
+GPL-3.0. Generated outputs retain the applicable component terms; see the
+non-flattened rights matrix in [NOTICE.md](NOTICE.md).

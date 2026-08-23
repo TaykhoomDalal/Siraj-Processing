@@ -1,5 +1,5 @@
 ---
-license: cc-by-nc-4.0
+license: other
 configs:
   - config_name: default
     data_files:
@@ -31,8 +31,9 @@ not collapsed. `pair_id`, `measurement_context_count`, and
 The complete 119-column processed table remains reproducible with `--full` in
 the linked processing repository.
 
-Cell-type names are convenient data splits, not machine-learning train/test
-partitions.
+Cell-type names are physical access partitions, not machine-learning
+train/test assignments. Keep each `pair_id` together across association
+contexts, or group by `variant` for variant-held-out evaluation.
 
 `log2_skew` is the source `log2Skew`, the published paired-model
 coefficient. It is not the arithmetic difference
@@ -52,7 +53,8 @@ ACTGGCCGCTTGACG + stored_sequence + CACTGCGGCTCCTGC
 If starting from a full synthesis sequence, trim `sequence[15:-15]`. Four
 official designs contain `N` padding; the dataset preserves those bases.
 The processing verifier confirms that allele 1 becomes allele 2 through the
-declared variant replacement.
+declared variant replacement. Sequence lengths span 73–200 bases and are not
+padded or truncated; indel alleles can change length.
 
 ## Columns
 
@@ -67,9 +69,9 @@ are used only where their semantics match.
 | `is_measurement_representative` | `True` on the first source row for each `pair_id`; filter this for one row per assay measurement. |
 | `sequence`, `alt_sequence` | Official Supplementary Table 2 reference- and alternate-allele oligos. |
 | `label` | Published expression-modulating-variant (`emVar`) call. |
-| `log2_skew`, `log2_skew_se`, `log2_skew_log_padj` | Published paired-model alternate-versus-reference effect, standard error, and adjusted significance score. |
+| `log2_skew`, `log2_skew_se`, `log2_skew_log_padj` | Published paired-model alternate-versus-reference effect, standard error, and adjusted significance score. The last field contains 412 source-native positive infinities. |
 | `cell_line`, `assay_id`, `library` | Assayed cell line, released result/window identifier, and oligo-library batch. |
-| `variant`, `hg38_variant`, `ref`, `alt` | Source variant identifier, optional released hg38 identifier, and assayed alleles. Generic genomic coordinates are not emitted because source cohorts do not all provide the same explicit assembly field. |
+| `variant`, `hg38_variant`, `ref`, `alt` | Source-native variant identifier, optional released hg38 identifier, and assayed alleles. Coordinate-like IDs are not treated as validated loci because source cohorts do not all provide the same explicit assembly field; `hg38_variant` is not locally re-derived. |
 | `ref_activity`, `ref_activity_se` | Reference-allele reporter activity and standard error. |
 | `alt_activity`, `alt_activity_se` | Alternate-allele reporter activity and standard error. |
 | `is_active` | Published active-element call. |
@@ -84,10 +86,15 @@ The complete `--full` output retains every processed source column, including
 the broader regulatory annotations and raw count summaries. It is not uploaded
 to this Hub repository.
 
+The positive infinities in `log2_skew_log_padj` are preserved without
+clipping. Consumers that require finite inputs should mask that feature and
+retain an infinity indicator.
+
 ## Processing and verification
 
-The complete downloader, Parquet builder, source hashes, sequence checks, and
-independent reconstruction verifier are available at:
+The complete downloader, Parquet builder, source hashes, sequence checks,
+closed-world manifest verifier, and optional deterministic
+same-implementation reconstruction are available at:
 
 <https://github.com/TaykhoomDalal/Siraj-Processing/tree/main/MPRA>
 
@@ -99,4 +106,9 @@ single-nucleotide resolution*. Nature (2026).
 
 ## License
 
-CC BY-NC 4.0, following the official Zenodo data release.
+This generated dataset combines CC BY-NC 4.0 Zenodo measurements with CC BY
+4.0 Nature Supplementary Table 2 oligo sequences. Downstream use must satisfy
+both; `license: other` avoids presenting either component license as a
+universal relicensing. The processing implementation is MIT, and consulted
+upstream GPL-3.0 analysis code is not copied into the dataset. See the
+component matrix in the processing repository's `NOTICE.md`.

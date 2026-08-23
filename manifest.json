@@ -1,0 +1,2396 @@
+{
+  "contracts": {
+    "mpra": {
+      "access_partition": {
+        "column": "cell_line",
+        "is_machine_learning_split": false,
+        "kind": "physical_access_partition"
+      },
+      "coordinate_limitations": [
+        "variant-like identifiers come from heterogeneous cohorts without one uniform per-row assembly",
+        "hg38_variant is released source metadata and is not locally re-derived or independently validated"
+      ],
+      "evaluation_status": {
+        "known": [
+          "published_assay_targets",
+          "published_cell_line_access_partitions"
+        ],
+        "official_evaluation_metric": null,
+        "official_ml_split": null,
+        "unknown": [
+          "official_ml_split",
+          "official_evaluation_metric"
+        ]
+      },
+      "grouping_ids": [
+        {
+          "column": "pair_id",
+          "unit": "assay measurement (variant, cell_line, library, assay_id)"
+        },
+        {
+          "column": "variant",
+          "unit": "stronger variant-held-out grouping"
+        }
+      ],
+      "sequence_columns": [
+        {
+          "name": "sequence",
+          "source": "Nature Supplementary Table 2 allele-1 designed insert"
+        },
+        {
+          "name": "alt_sequence",
+          "source": "Nature Supplementary Table 2 allele-2 designed insert"
+        }
+      ],
+      "target_columns": {
+        "auxiliary": [
+          "log2_skew_se",
+          "log2_skew_log_padj",
+          "ref_activity",
+          "ref_activity_se",
+          "alt_activity",
+          "alt_activity_se",
+          "is_active"
+        ],
+        "primary": [
+          "log2_skew",
+          "label"
+        ]
+      }
+    },
+    "saturation": {
+      "access_partition": {
+        "column": "cell_line",
+        "is_machine_learning_split": false,
+        "kind": "physical_access_partition"
+      },
+      "coordinate_limitations": [
+        "chrom and pos are source-native genomic-like metadata without an independently validated assembly",
+        "pos is not an oligo index; mutation_position is one-based inside sequence and is focal metadata on m0 baselines"
+      ],
+      "evaluation_status": {
+        "known": [
+          "published_assay_targets",
+          "published_cell_line_access_partitions"
+        ],
+        "official_evaluation_metric": null,
+        "official_ml_split": null,
+        "unknown": [
+          "official_ml_split",
+          "official_evaluation_metric"
+        ]
+      },
+      "grouping_ids": [
+        {
+          "column": "parent_context_id",
+          "unit": "mutation family for family-held-out evaluation"
+        },
+        {
+          "column": "background_id",
+          "unit": "exact assayed allele/window background"
+        },
+        {
+          "column": "pair_id",
+          "unit": "exact construct repeated across cell lines"
+        }
+      ],
+      "sequence_columns": [
+        {
+          "name": "sequence",
+          "source": "exact construct sequence from satmut_sequences.txt.gz"
+        }
+      ],
+      "target_columns": {
+        "auxiliary": [
+          "log2_skew_se",
+          "log2_skew_fdr",
+          "activity",
+          "activity_se",
+          "activity_padj",
+          "baseline_activity",
+          "baseline_activity_se",
+          "posterior_log2_skew",
+          "posterior_activity"
+        ],
+        "primary": [
+          "log2_skew"
+        ]
+      }
+    },
+    "variant_pairs": {
+      "access_partition": {
+        "column": "cell_line",
+        "is_machine_learning_split": false,
+        "kind": "physical_access_partition"
+      },
+      "coordinate_limitations": [
+        "variant1 and variant2 are source-native coordinate-like design identifiers without a validated uniform assembly",
+        "distance is source-released design metadata and is not recomputed from assembly-validated loci"
+      ],
+      "evaluation_status": {
+        "known": [
+          "published_assay_targets",
+          "published_cell_line_access_partitions"
+        ],
+        "official_evaluation_metric": null,
+        "official_ml_split": null,
+        "unknown": [
+          "official_ml_split",
+          "official_evaluation_metric"
+        ]
+      },
+      "grouping_ids": [
+        {
+          "column": "pair_id",
+          "unit": "design (variant1, variant2, center_variant, window); keep together across cell lines and libraries"
+        }
+      ],
+      "sequence_columns": [
+        {
+          "name": "sequence",
+          "source": "Nature Supplementary Table 18 RR designed insert"
+        },
+        {
+          "name": "altref_sequence",
+          "source": "Nature Supplementary Table 18 AR designed insert"
+        },
+        {
+          "name": "refalt_sequence",
+          "source": "Nature Supplementary Table 18 RA designed insert"
+        },
+        {
+          "name": "altalt_sequence",
+          "source": "Nature Supplementary Table 18 AA designed insert"
+        }
+      ],
+      "target_columns": {
+        "auxiliary": [
+          "interaction_log2_skew_se",
+          "interaction_log2_skew_padj",
+          "altref_log2_skew",
+          "refalt_log2_skew",
+          "altalt_log2_skew",
+          "altref_log2_skew_se",
+          "refalt_log2_skew_se",
+          "altalt_log2_skew_se",
+          "refref_activity",
+          "altref_activity",
+          "refalt_activity",
+          "altalt_activity",
+          "refref_is_active",
+          "altref_is_active",
+          "refalt_is_active",
+          "altalt_is_active",
+          "altref_label",
+          "refalt_label",
+          "altalt_label",
+          "any_active",
+          "any_emvar"
+        ],
+        "primary": [
+          "interaction_log2_skew",
+          "label"
+        ]
+      }
+    }
+  },
+  "manifest_version": 3,
+  "outputs": {
+    "datasets": {
+      "mpra": {
+        "arrow_schemas": {
+          "curated": [
+            {
+              "name": "source_index",
+              "type": "int64"
+            },
+            {
+              "name": "pair_id",
+              "type": "large_string"
+            },
+            {
+              "name": "measurement_context_count",
+              "type": "int64"
+            },
+            {
+              "name": "is_measurement_representative",
+              "type": "bool"
+            },
+            {
+              "name": "sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "alt_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "label",
+              "type": "bool"
+            },
+            {
+              "name": "log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "log2_skew_se",
+              "type": "double"
+            },
+            {
+              "name": "cell_line",
+              "type": "large_string"
+            },
+            {
+              "name": "variant",
+              "type": "large_string"
+            },
+            {
+              "name": "hg38_variant",
+              "type": "large_string"
+            },
+            {
+              "name": "ref",
+              "type": "large_string"
+            },
+            {
+              "name": "alt",
+              "type": "large_string"
+            },
+            {
+              "name": "assay_id",
+              "type": "large_string"
+            },
+            {
+              "name": "library",
+              "type": "large_string"
+            },
+            {
+              "name": "ref_activity",
+              "type": "double"
+            },
+            {
+              "name": "ref_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "alt_activity",
+              "type": "double"
+            },
+            {
+              "name": "alt_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "log2_skew_log_padj",
+              "type": "double"
+            },
+            {
+              "name": "is_active",
+              "type": "bool"
+            },
+            {
+              "name": "cohort",
+              "type": "large_string"
+            },
+            {
+              "name": "trait",
+              "type": "large_string"
+            },
+            {
+              "name": "region",
+              "type": "large_string"
+            },
+            {
+              "name": "tissue",
+              "type": "large_string"
+            },
+            {
+              "name": "gene",
+              "type": "large_string"
+            },
+            {
+              "name": "index_variant",
+              "type": "large_string"
+            },
+            {
+              "name": "credible_set_id",
+              "type": "large_string"
+            },
+            {
+              "name": "pip",
+              "type": "double"
+            },
+            {
+              "name": "context_type",
+              "type": "large_string"
+            }
+          ],
+          "full": [
+            {
+              "name": "source_index",
+              "type": "int64"
+            },
+            {
+              "name": "chromosome",
+              "type": "large_string"
+            },
+            {
+              "name": "variant",
+              "type": "large_string"
+            },
+            {
+              "name": "allele1",
+              "type": "large_string"
+            },
+            {
+              "name": "allele2",
+              "type": "large_string"
+            },
+            {
+              "name": "minor_allele",
+              "type": "large_string"
+            },
+            {
+              "name": "cohort",
+              "type": "large_string"
+            },
+            {
+              "name": "method",
+              "type": "large_string"
+            },
+            {
+              "name": "trait",
+              "type": "large_string"
+            },
+            {
+              "name": "region",
+              "type": "large_string"
+            },
+            {
+              "name": "maf",
+              "type": "double"
+            },
+            {
+              "name": "beta_marginal",
+              "type": "double"
+            },
+            {
+              "name": "se_marginal",
+              "type": "double"
+            },
+            {
+              "name": "chisq_marginal",
+              "type": "double"
+            },
+            {
+              "name": "pip",
+              "type": "double"
+            },
+            {
+              "name": "cs_id",
+              "type": "int64"
+            },
+            {
+              "name": "beta_posterior",
+              "type": "double"
+            },
+            {
+              "name": "sd_posterior",
+              "type": "double"
+            },
+            {
+              "name": "position",
+              "type": "int64"
+            },
+            {
+              "name": "cs_log10bf",
+              "type": "double"
+            },
+            {
+              "name": "cs_avg_r2",
+              "type": "double"
+            },
+            {
+              "name": "cs_min_r2",
+              "type": "double"
+            },
+            {
+              "name": "cs_n",
+              "type": "double"
+            },
+            {
+              "name": "vep.most_severe",
+              "type": "large_string"
+            },
+            {
+              "name": "vep.gene_most_severe",
+              "type": "large_string"
+            },
+            {
+              "name": "lof",
+              "type": "large_string"
+            },
+            {
+              "name": "type",
+              "type": "large_string"
+            },
+            {
+              "name": "ID",
+              "type": "large_string"
+            },
+            {
+              "name": "A_Ctrl_Mean",
+              "type": "double"
+            },
+            {
+              "name": "A_Exp_Mean",
+              "type": "double"
+            },
+            {
+              "name": "A_log2FC",
+              "type": "double"
+            },
+            {
+              "name": "A_log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "A_logPadj_BF",
+              "type": "double"
+            },
+            {
+              "name": "B_Ctrl_Mean",
+              "type": "double"
+            },
+            {
+              "name": "B_Exp_Mean",
+              "type": "double"
+            },
+            {
+              "name": "B_log2FC",
+              "type": "double"
+            },
+            {
+              "name": "B_log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "B_logPadj_BF",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "Skew_SE",
+              "type": "double"
+            },
+            {
+              "name": "Skew_logPadj",
+              "type": "double"
+            },
+            {
+              "name": "log2FC",
+              "type": "double"
+            },
+            {
+              "name": "log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "logPadj_BF",
+              "type": "double"
+            },
+            {
+              "name": "cell_type",
+              "type": "large_string"
+            },
+            {
+              "name": "library",
+              "type": "large_string"
+            },
+            {
+              "name": "mean_Plasmid_ref",
+              "type": "double"
+            },
+            {
+              "name": "mean_Plasmid_alt",
+              "type": "double"
+            },
+            {
+              "name": "mean_RNA_ref",
+              "type": "double"
+            },
+            {
+              "name": "mean_RNA_alt",
+              "type": "double"
+            },
+            {
+              "name": "read_thresh",
+              "type": "int64"
+            },
+            {
+              "name": "best_library",
+              "type": "int64"
+            },
+            {
+              "name": "indexVar",
+              "type": "large_string"
+            },
+            {
+              "name": "cs_uid",
+              "type": "large_string"
+            },
+            {
+              "name": "variant_hg38",
+              "type": "large_string"
+            },
+            {
+              "name": "tissue",
+              "type": "large_string"
+            },
+            {
+              "name": "gene",
+              "type": "large_string"
+            },
+            {
+              "name": "z",
+              "type": "double"
+            },
+            {
+              "name": "group",
+              "type": "large_string"
+            },
+            {
+              "name": "system",
+              "type": "large_string"
+            },
+            {
+              "name": "coding",
+              "type": "int64"
+            },
+            {
+              "name": "UTR5",
+              "type": "int64"
+            },
+            {
+              "name": "UTR3",
+              "type": "int64"
+            },
+            {
+              "name": "conserved",
+              "type": "int64"
+            },
+            {
+              "name": "promoter",
+              "type": "int64"
+            },
+            {
+              "name": "intron",
+              "type": "int64"
+            },
+            {
+              "name": "DHS",
+              "type": "int64"
+            },
+            {
+              "name": "K27ac_1",
+              "type": "int64"
+            },
+            {
+              "name": "K27ac_2",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_Roadmap",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_Meuleman",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_Domcke",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_Corces",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_Buen",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_Calderon",
+              "type": "int64"
+            },
+            {
+              "name": "DHS_ChipAtlas",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_Roadmap",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_Meuleman",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_Domcke",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_Corces",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_Buen",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_Calderon",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_ChipAtlas",
+              "type": "int64"
+            },
+            {
+              "name": "CRE",
+              "type": "int64"
+            },
+            {
+              "name": "consequence",
+              "type": "large_string"
+            },
+            {
+              "name": "consequence2",
+              "type": "large_string"
+            },
+            {
+              "name": "active",
+              "type": "bool"
+            },
+            {
+              "name": "emVar",
+              "type": "bool"
+            },
+            {
+              "name": "active_any",
+              "type": "bool"
+            },
+            {
+              "name": "emVar_any",
+              "type": "bool"
+            },
+            {
+              "name": "emVar_all",
+              "type": "bool"
+            },
+            {
+              "name": "CRE_and_mpra_any",
+              "type": "bool"
+            },
+            {
+              "name": "CRE_and_active_any",
+              "type": "bool"
+            },
+            {
+              "name": "CRE_and_mpra_all",
+              "type": "bool"
+            },
+            {
+              "name": "non_promoter",
+              "type": "bool"
+            },
+            {
+              "name": "gsa",
+              "type": "double"
+            },
+            {
+              "name": "footprints",
+              "type": "int64"
+            },
+            {
+              "name": "fp",
+              "type": "bool"
+            },
+            {
+              "name": "footprints_padded_5",
+              "type": "int64"
+            },
+            {
+              "name": "fp_padded_5",
+              "type": "bool"
+            },
+            {
+              "name": "footprints_mpra_any",
+              "type": "bool"
+            },
+            {
+              "name": "footprints_mpra_all",
+              "type": "bool"
+            },
+            {
+              "name": "no_CRE_yes_mpra_any",
+              "type": "bool"
+            },
+            {
+              "name": "no_CRE_yes_mpra_all",
+              "type": "bool"
+            },
+            {
+              "name": "no_footprints_yes_mpra_any",
+              "type": "bool"
+            },
+            {
+              "name": "no_footprints_yes_mpra_all",
+              "type": "bool"
+            },
+            {
+              "name": "yes_CRE_no_mpra_any",
+              "type": "bool"
+            },
+            {
+              "name": "no_CRE_yes_active_any",
+              "type": "bool"
+            },
+            {
+              "name": "promoters_mpra_any",
+              "type": "bool"
+            },
+            {
+              "name": "promoters_mpra_all",
+              "type": "bool"
+            },
+            {
+              "name": "allele1_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "allele2_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "allele1_sequence_length",
+              "type": "int64"
+            },
+            {
+              "name": "allele1_sequence_n_count",
+              "type": "int64"
+            },
+            {
+              "name": "allele1_sequence_is_acgt",
+              "type": "bool"
+            },
+            {
+              "name": "allele2_sequence_length",
+              "type": "int64"
+            },
+            {
+              "name": "allele2_sequence_n_count",
+              "type": "int64"
+            },
+            {
+              "name": "allele2_sequence_is_acgt",
+              "type": "bool"
+            },
+            {
+              "name": "sequence_geometry_valid",
+              "type": "bool"
+            }
+          ]
+        },
+        "description": "Curated single-variant MPRA association records, partitioned by cell type with stable measurement grouping.",
+        "full_partitions": {
+          "a549": {
+            "bytes": 50675525,
+            "cohorts": [
+              "BBJ",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33"
+            ],
+            "path": "MPRA/mpra-a549-full.parquet",
+            "rows": 188287,
+            "sha256": "2c7e7a737bdbbdf9adcd59edff30d94cf9e1d06ecab07aaf8a310b993de8ac83",
+            "unique_variants": 126139
+          },
+          "hct116": {
+            "bytes": 86451961,
+            "cohorts": [
+              "GTEx",
+              "control"
+            ],
+            "libraries": [
+              "OL41B",
+              "OL42"
+            ],
+            "path": "MPRA/mpra-hct116-full.parquet",
+            "rows": 492356,
+            "sha256": "46089175ae6ecbd458302c6674a7f64bff4003559573818f21cecf8fb8a86226",
+            "unique_variants": 185108
+          },
+          "hepg2": {
+            "bytes": 138522130,
+            "cohorts": [
+              "BBJ",
+              "GTEx",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41B",
+              "OL42"
+            ],
+            "path": "MPRA/mpra-hepg2-full.parquet",
+            "rows": 680458,
+            "sha256": "42a6664a77800d4e9ccaab1cb69671dc52db7fbcd1d709248274d5bce4ce51bf",
+            "unique_variants": 303594
+          },
+          "k562": {
+            "bytes": 137633308,
+            "cohorts": [
+              "BBJ",
+              "GTEx",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41_42"
+            ],
+            "path": "MPRA/mpra-k562-full.parquet",
+            "rows": 680409,
+            "sha256": "8cf98a5ed3e5b9c929ede7c3bb0596e2e6019d7b6700f7a14ca162aedb85b97c",
+            "unique_variants": 303254
+          },
+          "sknsh": {
+            "bytes": 137782395,
+            "cohorts": [
+              "BBJ",
+              "GTEx",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41",
+              "OL42"
+            ],
+            "path": "MPRA/mpra-sknsh-full.parquet",
+            "rows": 678842,
+            "sha256": "0bce2eb2dcabe7d780a879944b51aa323fef0835330f876e554e4c6de76b3165",
+            "unique_variants": 303163
+          }
+        },
+        "measurement_identity": {
+          "finite_rows": 2720352,
+          "log2Skew_definition": "published paired-model coefficient; not B_log2FC - A_log2FC",
+          "log2_skew_log_padj_positive_infinity_rows": 412,
+          "maximum_absolute_direct_subtraction_difference": 9.061652012829803,
+          "mean_absolute_direct_subtraction_difference": 0.05666739222221634,
+          "rows_different_from_direct_subtraction": 2720352
+        },
+        "official_oligo_variants": 365762,
+        "partitions": {
+          "a549": {
+            "bytes": 32339062,
+            "cohorts": [
+              "BBJ",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33"
+            ],
+            "maximum_measurement_context_count": 38,
+            "path": "MPRA/mpra-a549.parquet",
+            "rows": 188287,
+            "sha256": "14cf68e7751532ad829f0dfc5f1cca5f230377b45bab260f632166fd0c365043",
+            "unique_measurements": 126139,
+            "unique_variants": 126139
+          },
+          "hct116": {
+            "bytes": 49188707,
+            "cohorts": [
+              "GTEx",
+              "control"
+            ],
+            "libraries": [
+              "OL41B",
+              "OL42"
+            ],
+            "maximum_measurement_context_count": 216,
+            "path": "MPRA/mpra-hct116.parquet",
+            "rows": 492356,
+            "sha256": "96f405a098e175a15de11b16c9da722a6f50a414f0e7ca843c955c09cba4a0b7",
+            "unique_measurements": 185108,
+            "unique_variants": 185108
+          },
+          "hepg2": {
+            "bytes": 78552217,
+            "cohorts": [
+              "BBJ",
+              "GTEx",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41B",
+              "OL42"
+            ],
+            "maximum_measurement_context_count": 216,
+            "path": "MPRA/mpra-hepg2.parquet",
+            "rows": 680458,
+            "sha256": "c5bd1b73ed6babc50415e00a6bab897643613d45ab1c8bedba62bee5e843ffba",
+            "unique_measurements": 311160,
+            "unique_variants": 303594
+          },
+          "k562": {
+            "bytes": 78554494,
+            "cohorts": [
+              "BBJ",
+              "GTEx",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41_42"
+            ],
+            "maximum_measurement_context_count": 216,
+            "path": "MPRA/mpra-k562.parquet",
+            "rows": 680409,
+            "sha256": "00b52469a1ec73022eb4f69c40961fbb9a92b578ec06b3844876ac9181b4cd39",
+            "unique_measurements": 310825,
+            "unique_variants": 303254
+          },
+          "sknsh": {
+            "bytes": 78538217,
+            "cohorts": [
+              "BBJ",
+              "GTEx",
+              "UKBB",
+              "control"
+            ],
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41",
+              "OL42"
+            ],
+            "maximum_measurement_context_count": 216,
+            "path": "MPRA/mpra-sknsh.parquet",
+            "rows": 678842,
+            "sha256": "8591da0567e2d43e56d7e04e08fc261842d84c46250401b77b69e8e94a54cb5a",
+            "unique_measurements": 310708,
+            "unique_variants": 303163
+          }
+        },
+        "rows": 2720352,
+        "sequence_geometry": {
+          "official_variants_with_n_padding": 4,
+          "valid_exact_allele_replacements": 365762
+        },
+        "unique_measurements": 1243940,
+        "unique_variants": 304606
+      },
+      "saturation": {
+        "arrow_schemas": {
+          "curated": [
+            {
+              "name": "source_index",
+              "type": "int64"
+            },
+            {
+              "name": "pair_id",
+              "type": "string"
+            },
+            {
+              "name": "sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "log2_skew_se",
+              "type": "double"
+            },
+            {
+              "name": "cell_line",
+              "type": "large_string"
+            },
+            {
+              "name": "parent_context_id",
+              "type": "large_string"
+            },
+            {
+              "name": "background_id",
+              "type": "large_string"
+            },
+            {
+              "name": "allele",
+              "type": "large_string"
+            },
+            {
+              "name": "variant1",
+              "type": "large_string"
+            },
+            {
+              "name": "variant2",
+              "type": "large_string"
+            },
+            {
+              "name": "center_variant",
+              "type": "large_string"
+            },
+            {
+              "name": "window",
+              "type": "large_string"
+            },
+            {
+              "name": "chrom",
+              "type": "large_string"
+            },
+            {
+              "name": "pos",
+              "type": "int64"
+            },
+            {
+              "name": "ref",
+              "type": "large_string"
+            },
+            {
+              "name": "alt",
+              "type": "large_string"
+            },
+            {
+              "name": "variant2_ref",
+              "type": "large_string"
+            },
+            {
+              "name": "variant2_alt",
+              "type": "large_string"
+            },
+            {
+              "name": "mutation_position",
+              "type": "int64"
+            },
+            {
+              "name": "mutation_base",
+              "type": "large_string"
+            },
+            {
+              "name": "is_haplotype",
+              "type": "bool"
+            },
+            {
+              "name": "mutation_code",
+              "type": "large_string"
+            },
+            {
+              "name": "is_indel",
+              "type": "bool"
+            },
+            {
+              "name": "dna_mean",
+              "type": "double"
+            },
+            {
+              "name": "activity",
+              "type": "double"
+            },
+            {
+              "name": "activity_se",
+              "type": "double"
+            },
+            {
+              "name": "activity_padj",
+              "type": "double"
+            },
+            {
+              "name": "variant1_is_emvar",
+              "type": "bool"
+            },
+            {
+              "name": "variant2_is_emvar",
+              "type": "bool"
+            },
+            {
+              "name": "is_variant1",
+              "type": "bool"
+            },
+            {
+              "name": "is_variant2",
+              "type": "bool"
+            },
+            {
+              "name": "emvar_variant",
+              "type": "large_string"
+            },
+            {
+              "name": "baseline_activity",
+              "type": "double"
+            },
+            {
+              "name": "baseline_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "posterior_log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "posterior_activity",
+              "type": "double"
+            },
+            {
+              "name": "log2_skew_fdr",
+              "type": "double"
+            },
+            {
+              "name": "sequence_geometry_valid",
+              "type": "bool"
+            }
+          ],
+          "full": [
+            {
+              "name": "source_index",
+              "type": "int64"
+            },
+            {
+              "name": "ID",
+              "type": "string"
+            },
+            {
+              "name": "cell_type",
+              "type": "large_string"
+            },
+            {
+              "name": "sat_ref_parent",
+              "type": "large_string"
+            },
+            {
+              "name": "sat_ref",
+              "type": "large_string"
+            },
+            {
+              "name": "allele",
+              "type": "large_string"
+            },
+            {
+              "name": "var1",
+              "type": "large_string"
+            },
+            {
+              "name": "pos1",
+              "type": "int64"
+            },
+            {
+              "name": "var2",
+              "type": "large_string"
+            },
+            {
+              "name": "pos2",
+              "type": "double"
+            },
+            {
+              "name": "centervar",
+              "type": "large_string"
+            },
+            {
+              "name": "window",
+              "type": "large_string"
+            },
+            {
+              "name": "chr",
+              "type": "large_string"
+            },
+            {
+              "name": "pos",
+              "type": "int64"
+            },
+            {
+              "name": "ref",
+              "type": "large_string"
+            },
+            {
+              "name": "alt",
+              "type": "large_string"
+            },
+            {
+              "name": "ref2",
+              "type": "large_string"
+            },
+            {
+              "name": "alt2",
+              "type": "large_string"
+            },
+            {
+              "name": "mut_pos",
+              "type": "int64"
+            },
+            {
+              "name": "mut_base",
+              "type": "large_string"
+            },
+            {
+              "name": "is_haplo",
+              "type": "bool"
+            },
+            {
+              "name": "oligomut",
+              "type": "large_string"
+            },
+            {
+              "name": "indel",
+              "type": "large_string"
+            },
+            {
+              "name": "DNA_mean",
+              "type": "double"
+            },
+            {
+              "name": "log2FC",
+              "type": "double"
+            },
+            {
+              "name": "log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "padj",
+              "type": "double"
+            },
+            {
+              "name": "var1_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "var2_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "is_var1",
+              "type": "bool"
+            },
+            {
+              "name": "is_var2",
+              "type": "bool"
+            },
+            {
+              "name": "var_emVar",
+              "type": "large_string"
+            },
+            {
+              "name": "log2FC_baseline",
+              "type": "double"
+            },
+            {
+              "name": "log2FC_SE_baseline",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew_SE",
+              "type": "double"
+            },
+            {
+              "name": "post_log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "post_log2FC",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew_pval",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew_fdr",
+              "type": "double"
+            },
+            {
+              "name": "sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "sequence_length",
+              "type": "int64"
+            },
+            {
+              "name": "sequence_geometry_valid",
+              "type": "bool"
+            }
+          ]
+        },
+        "description": "Curated saturation-mutagenesis effects joined to exact assayed oligo sequences.",
+        "full_partitions": {
+          "hepg2": {
+            "bytes": 18515822,
+            "parent_contexts": 159,
+            "path": "Saturation-Mutagenesis/saturation-hepg2-full.parquet",
+            "rows": 227046,
+            "sha256": "00abd31b0f39ada7bb4d7b9978c29d2d693bd960cf7d61ac9d4905927012a832",
+            "unique_constructs": 227046
+          },
+          "k562": {
+            "bytes": 18474791,
+            "parent_contexts": 159,
+            "path": "Saturation-Mutagenesis/saturation-k562-full.parquet",
+            "rows": 227046,
+            "sha256": "ec915b3486b8cfd224ff30c5ad2be2cc3bf6dcde0c28910b6cd5d3d763713906",
+            "unique_constructs": 227046
+          }
+        },
+        "measurement_identity": {
+          "formula": "log2Skew = log2FC - log2FC_baseline",
+          "maximum_absolute_error": 1.7763568394002505e-15
+        },
+        "parent_contexts": 159,
+        "partitions": {
+          "hepg2": {
+            "bytes": 16554676,
+            "parent_contexts": 159,
+            "path": "Saturation-Mutagenesis/saturation-hepg2.parquet",
+            "rows": 227046,
+            "sha256": "94f9c9fb8af3b1f16679fe5752e23c0533a88e9e3043be13c105c7de62fe1ee2",
+            "unique_constructs": 227046
+          },
+          "k562": {
+            "bytes": 16510271,
+            "parent_contexts": 159,
+            "path": "Saturation-Mutagenesis/saturation-k562.parquet",
+            "rows": 227046,
+            "sha256": "9e08f45c16183dbcee8064ae4b2fedf420349123ba5c3b6a5c1cdf62b31f70b2",
+            "unique_constructs": 227046
+          }
+        },
+        "rows": 454092,
+        "sequence_geometry": {
+          "baseline_rows": 756,
+          "baseline_rows_where_mut_base_is_metadata_not_sequence": 382,
+          "nonbaseline_rows_checked": 453336,
+          "nonbaseline_rows_matching_mutation": 453336
+        },
+        "unique_constructs": 227046
+      },
+      "variant_pairs": {
+        "arrow_schemas": {
+          "curated": [
+            {
+              "name": "source_index",
+              "type": "int64"
+            },
+            {
+              "name": "pair_id",
+              "type": "large_string"
+            },
+            {
+              "name": "sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "altref_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "refalt_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "altalt_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "label",
+              "type": "bool"
+            },
+            {
+              "name": "interaction_log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "interaction_log2_skew_se",
+              "type": "double"
+            },
+            {
+              "name": "cell_line",
+              "type": "large_string"
+            },
+            {
+              "name": "variant1",
+              "type": "large_string"
+            },
+            {
+              "name": "variant2",
+              "type": "large_string"
+            },
+            {
+              "name": "center_variant",
+              "type": "large_string"
+            },
+            {
+              "name": "window",
+              "type": "large_string"
+            },
+            {
+              "name": "distance",
+              "type": "int64"
+            },
+            {
+              "name": "library",
+              "type": "large_string"
+            },
+            {
+              "name": "sequence_orientation",
+              "type": "large_string"
+            },
+            {
+              "name": "sequence_geometry_valid",
+              "type": "bool"
+            },
+            {
+              "name": "refref_activity",
+              "type": "double"
+            },
+            {
+              "name": "altref_activity",
+              "type": "double"
+            },
+            {
+              "name": "refalt_activity",
+              "type": "double"
+            },
+            {
+              "name": "altalt_activity",
+              "type": "double"
+            },
+            {
+              "name": "refref_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "altref_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "refalt_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "altalt_activity_se",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2_skew",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2_skew_se",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2_skew_se",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2_skew_se",
+              "type": "double"
+            },
+            {
+              "name": "interaction_log2_skew_padj",
+              "type": "double"
+            },
+            {
+              "name": "refref_is_active",
+              "type": "bool"
+            },
+            {
+              "name": "altref_is_active",
+              "type": "bool"
+            },
+            {
+              "name": "refalt_is_active",
+              "type": "bool"
+            },
+            {
+              "name": "altalt_is_active",
+              "type": "bool"
+            },
+            {
+              "name": "altref_label",
+              "type": "bool"
+            },
+            {
+              "name": "refalt_label",
+              "type": "bool"
+            },
+            {
+              "name": "altalt_label",
+              "type": "bool"
+            },
+            {
+              "name": "any_active",
+              "type": "bool"
+            },
+            {
+              "name": "any_emvar",
+              "type": "bool"
+            }
+          ],
+          "full": [
+            {
+              "name": "source_index",
+              "type": "int64"
+            },
+            {
+              "name": "v1v2_construct",
+              "type": "large_string"
+            },
+            {
+              "name": "v1",
+              "type": "large_string"
+            },
+            {
+              "name": "v2",
+              "type": "large_string"
+            },
+            {
+              "name": "center_var",
+              "type": "large_string"
+            },
+            {
+              "name": "window",
+              "type": "large_string"
+            },
+            {
+              "name": "library",
+              "type": "large_string"
+            },
+            {
+              "name": "cell_type",
+              "type": "large_string"
+            },
+            {
+              "name": "refref_Log2FC",
+              "type": "double"
+            },
+            {
+              "name": "altref_Log2FC",
+              "type": "double"
+            },
+            {
+              "name": "refalt_Log2FC",
+              "type": "double"
+            },
+            {
+              "name": "altalt_Log2FC",
+              "type": "double"
+            },
+            {
+              "name": "refref_Log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "altref_Log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "refalt_Log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "altalt_Log2FC_SE",
+              "type": "double"
+            },
+            {
+              "name": "refref_Log2FC_p",
+              "type": "double"
+            },
+            {
+              "name": "altref_Log2FC_p",
+              "type": "double"
+            },
+            {
+              "name": "refalt_Log2FC_p",
+              "type": "double"
+            },
+            {
+              "name": "altalt_Log2FC_p",
+              "type": "double"
+            },
+            {
+              "name": "refref_Log2FC_padj",
+              "type": "double"
+            },
+            {
+              "name": "altref_Log2FC_padj",
+              "type": "double"
+            },
+            {
+              "name": "refalt_Log2FC_padj",
+              "type": "double"
+            },
+            {
+              "name": "altalt_Log2FC_padj",
+              "type": "double"
+            },
+            {
+              "name": "distance",
+              "type": "int64"
+            },
+            {
+              "name": "center_variant",
+              "type": "large_string"
+            },
+            {
+              "name": "altref_log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2SkewSE",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2SkewSE",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2SkewSE",
+              "type": "double"
+            },
+            {
+              "name": "int_log2Skew",
+              "type": "double"
+            },
+            {
+              "name": "int_log2SkewSE",
+              "type": "double"
+            },
+            {
+              "name": "altref_padj",
+              "type": "double"
+            },
+            {
+              "name": "refalt_padj",
+              "type": "double"
+            },
+            {
+              "name": "altalt_padj",
+              "type": "double"
+            },
+            {
+              "name": "int_padj",
+              "type": "double"
+            },
+            {
+              "name": "mean_Plasmid_refref",
+              "type": "double"
+            },
+            {
+              "name": "mean_Plasmid_altref",
+              "type": "double"
+            },
+            {
+              "name": "mean_Plasmid_refalt",
+              "type": "double"
+            },
+            {
+              "name": "mean_Plasmid_altalt",
+              "type": "double"
+            },
+            {
+              "name": "mean_RNA_refref",
+              "type": "double"
+            },
+            {
+              "name": "mean_RNA_altref",
+              "type": "double"
+            },
+            {
+              "name": "mean_RNA_refalt",
+              "type": "double"
+            },
+            {
+              "name": "mean_RNA_altalt",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2Skew_padj",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2Skew_padj",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2Skew_padj",
+              "type": "double"
+            },
+            {
+              "name": "int_log2Skew_padj",
+              "type": "double"
+            },
+            {
+              "name": "altalt_active",
+              "type": "bool"
+            },
+            {
+              "name": "altalt_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "refalt_active",
+              "type": "bool"
+            },
+            {
+              "name": "refalt_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "altref_active",
+              "type": "bool"
+            },
+            {
+              "name": "altref_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "refref_active",
+              "type": "bool"
+            },
+            {
+              "name": "any_active",
+              "type": "bool"
+            },
+            {
+              "name": "any_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "int_emVar",
+              "type": "bool"
+            },
+            {
+              "name": "refref_log2FC_meta",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2FC_meta",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2FC_meta",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2FC_meta",
+              "type": "double"
+            },
+            {
+              "name": "refref_log2FC_meta_SE",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2FC_meta_SE",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2FC_meta_SE",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2FC_meta_SE",
+              "type": "double"
+            },
+            {
+              "name": "altref_log2Skew_meta",
+              "type": "double"
+            },
+            {
+              "name": "refalt_log2Skew_meta",
+              "type": "double"
+            },
+            {
+              "name": "altalt_log2Skew_meta",
+              "type": "double"
+            },
+            {
+              "name": "int_log2Skew_meta",
+              "type": "double"
+            },
+            {
+              "name": "any_emVar_meta",
+              "type": "bool"
+            },
+            {
+              "name": "int_emVar_meta",
+              "type": "bool"
+            },
+            {
+              "name": "CRE_v1",
+              "type": "int64"
+            },
+            {
+              "name": "CRE_v2",
+              "type": "int64"
+            },
+            {
+              "name": "int_log2Skew_meta_nlogp",
+              "type": "double"
+            },
+            {
+              "name": "int_log2Skew_meta_padj",
+              "type": "double"
+            },
+            {
+              "name": "beta",
+              "type": "double"
+            },
+            {
+              "name": "se",
+              "type": "double"
+            },
+            {
+              "name": "pval",
+              "type": "double"
+            },
+            {
+              "name": "beta2",
+              "type": "double"
+            },
+            {
+              "name": "se2",
+              "type": "double"
+            },
+            {
+              "name": "pval2",
+              "type": "double"
+            },
+            {
+              "name": "n_oligo",
+              "type": "int64"
+            },
+            {
+              "name": "fdr",
+              "type": "double"
+            },
+            {
+              "name": "fdr2",
+              "type": "double"
+            },
+            {
+              "name": "cts_beta",
+              "type": "double"
+            },
+            {
+              "name": "cts_se",
+              "type": "double"
+            },
+            {
+              "name": "cts_pval",
+              "type": "double"
+            },
+            {
+              "name": "cts_beta2",
+              "type": "double"
+            },
+            {
+              "name": "cts_se2",
+              "type": "double"
+            },
+            {
+              "name": "cts_pval2",
+              "type": "double"
+            },
+            {
+              "name": "cts_n_oligo",
+              "type": "int64"
+            },
+            {
+              "name": "cts_fdr",
+              "type": "double"
+            },
+            {
+              "name": "cts_fdr2",
+              "type": "double"
+            },
+            {
+              "name": "any_active_update",
+              "type": "bool"
+            },
+            {
+              "name": "int_emVar_meta_new",
+              "type": "bool"
+            },
+            {
+              "name": "refref_log2Skew_meta",
+              "type": "int64"
+            },
+            {
+              "name": "lowest_source",
+              "type": "large_string"
+            },
+            {
+              "name": "log2Skew_v1decv2dec",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew_v1incv2dec",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew_v1decv2inc",
+              "type": "double"
+            },
+            {
+              "name": "log2Skew_v1incv2inc",
+              "type": "double"
+            },
+            {
+              "name": "design_id",
+              "type": "large_string"
+            },
+            {
+              "name": "sequence_orientation",
+              "type": "large_string"
+            },
+            {
+              "name": "sequence_geometry_valid",
+              "type": "bool"
+            },
+            {
+              "name": "rr_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "ar_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "ra_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "aa_sequence",
+              "type": "large_string"
+            },
+            {
+              "name": "rr_sequence_length",
+              "type": "int64"
+            },
+            {
+              "name": "ar_sequence_length",
+              "type": "int64"
+            },
+            {
+              "name": "ra_sequence_length",
+              "type": "int64"
+            },
+            {
+              "name": "aa_sequence_length",
+              "type": "int64"
+            }
+          ]
+        },
+        "description": "Curated four-state variant-pair measurements joined to official Nature Supplementary Table 18 oligo sequences.",
+        "full_partitions": {
+          "a549": {
+            "bytes": 1350789,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33"
+            ],
+            "path": "Variant-Pairs/variant-pairs-a549-full.parquet",
+            "rows": 2659,
+            "sha256": "84a8f227f9dc39f44fedf75087666901d8cc7d8ac9e9e758e02703613f1a0cd0",
+            "unique_designs": 2297
+          },
+          "hct116": {
+            "bytes": 3186174,
+            "libraries": [
+              "OL42"
+            ],
+            "path": "Variant-Pairs/variant-pairs-hct116-full.parquet",
+            "rows": 5774,
+            "sha256": "720d4cc9a08b884440e15a3ab39c50c1cc954127c09c6d696ffb203f590f3000",
+            "unique_designs": 5774
+          },
+          "hepg2": {
+            "bytes": 4588559,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL42"
+            ],
+            "path": "Variant-Pairs/variant-pairs-hepg2-full.parquet",
+            "rows": 8433,
+            "sha256": "f629d352087731dfa42ebc7a904dd38e8382c531061263bb039a00f04b0bbfc7",
+            "unique_designs": 8002
+          },
+          "k562": {
+            "bytes": 4651675,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41"
+            ],
+            "path": "Variant-Pairs/variant-pairs-k562-full.parquet",
+            "rows": 8523,
+            "sha256": "4f0e714dc7df853d8d92eb484a5ed9ba21d1184ec8d788b8ceaf5656d5d7383b",
+            "unique_designs": 8090
+          },
+          "sknsh": {
+            "bytes": 4575699,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL42"
+            ],
+            "path": "Variant-Pairs/variant-pairs-sknsh-full.parquet",
+            "rows": 8431,
+            "sha256": "a294954532f8aec671d454a597f9fccb48ef5435cebf7da3a1addc12de612321",
+            "unique_designs": 8000
+          }
+        },
+        "measured_designs": 8144,
+        "measurement_identity": {
+          "any_active_definition": "altref_active OR refalt_active OR altalt_active; RR baseline excluded",
+          "any_active_update_definition": "refref_active OR altref_active OR refalt_active OR altalt_active",
+          "formula": "int_log2Skew = altalt_log2Skew - altref_log2Skew - refalt_log2Skew",
+          "maximum_absolute_error": 1.4210854715202004e-14,
+          "rr_only_active_rows": 412
+        },
+        "partitions": {
+          "a549": {
+            "bytes": 712041,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33"
+            ],
+            "path": "Variant-Pairs/variant-pairs-a549.parquet",
+            "rows": 2659,
+            "sha256": "16007e6faa564476dd2e8b203f68bfc4afa6d6ff562fe29967dd619abceeb19a",
+            "unique_designs": 2297
+          },
+          "hct116": {
+            "bytes": 1666207,
+            "libraries": [
+              "OL42"
+            ],
+            "path": "Variant-Pairs/variant-pairs-hct116.parquet",
+            "rows": 5774,
+            "sha256": "dbf03e53f369e0c788097e4b35dfc0766ced4e8175b83a1467c6b47963288c5a",
+            "unique_designs": 5774
+          },
+          "hepg2": {
+            "bytes": 2395317,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL42"
+            ],
+            "path": "Variant-Pairs/variant-pairs-hepg2.parquet",
+            "rows": 8433,
+            "sha256": "794b2d6ab7659c0705791d11ced1935fd77b732891641cd8bc2969ee386c2163",
+            "unique_designs": 8002
+          },
+          "k562": {
+            "bytes": 2422794,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL41"
+            ],
+            "path": "Variant-Pairs/variant-pairs-k562.parquet",
+            "rows": 8523,
+            "sha256": "d9ab55406c9701d4f6e9259f121208dc108a7f811f86a184feee599f7c6381eb",
+            "unique_designs": 8090
+          },
+          "sknsh": {
+            "bytes": 2395219,
+            "libraries": [
+              "OL27",
+              "OL28",
+              "OL29",
+              "OL30",
+              "OL31",
+              "OL32",
+              "OL33",
+              "OL42"
+            ],
+            "path": "Variant-Pairs/variant-pairs-sknsh.parquet",
+            "rows": 8431,
+            "sha256": "8047d2eb644048d11eb8603641d6e51cd77141468a324d8a69c526755c93b451",
+            "unique_designs": 8000
+          }
+        },
+        "rows": 33820,
+        "sequence_geometry": {
+          "orientation_counts": {
+            "direct": 8904
+          },
+          "valid_four_state_cycles": 8904
+        },
+        "workbook_designs": 8904
+      }
+    },
+    "hugging_face": {
+      "cell_types_are_splits_not_train_test": true,
+      "recommended_collection": "Siraj regulatory variant datasets",
+      "recommended_repositories": {
+        "mpra": "siraj-mpra",
+        "saturation": "siraj-saturation-mutagenesis",
+        "variant_pairs": "siraj-variant-pairs"
+      },
+      "splits": {
+        "mpra": [
+          "a549",
+          "hct116",
+          "hepg2",
+          "k562",
+          "sknsh"
+        ],
+        "saturation": [
+          "hepg2",
+          "k562"
+        ],
+        "variant_pairs": [
+          "a549",
+          "hct116",
+          "hepg2",
+          "k562",
+          "sknsh"
+        ]
+      }
+    },
+    "oligo_design": {
+      "adapter_length_each_side": 15,
+      "five_prime_adapter": "ACTGGCCGCTTGACG",
+      "source": "Nature Supplementary Table 31, primers MPRA_v3_F and MPRA_v3_20I_R",
+      "stored_sequence": "designed insert only; synthesis adapters are not present",
+      "synthesized_oligo": "five_prime_adapter + stored_sequence + three_prime_adapter",
+      "three_prime_adapter": "CACTGCGGCTCCTGC",
+      "trim_full_synthesis_sequence": "[15:-15]"
+    },
+    "processing": {
+      "environment": {
+        "lock": {
+          "bytes": 15270,
+          "format": "conda-explicit-sha256",
+          "path": "environment-lock-linux-64.txt",
+          "sha256": "075951fcb024d72e6b50b2f6e14d33d79c3151495c98f70d298a0bf6df9f8485"
+        },
+        "name": "siraj-processing",
+        "platform": "linux-64",
+        "spec": {
+          "bytes": 168,
+          "path": "environment.yml",
+          "sha256": "6e83654736357af0f5f39da83e1797e6c3e8feadd6d195109fe6a6d36912af45"
+        }
+      },
+      "implementation": {
+        "entrypoint": "scripts/process.py",
+        "files": {
+          "scripts/common.py": {
+            "bytes": 1634,
+            "sha256": "76b8d6ea3e6f0273f7fa1a43e0c99726c8edca2d2b276ad7afa964c154bf730f"
+          },
+          "scripts/process.py": {
+            "bytes": 913,
+            "sha256": "8287812b83c42507002c562a4920a5698ebde1045a875739369ff24ab0287200"
+          },
+          "scripts/siraj_processing.py": {
+            "bytes": 54013,
+            "sha256": "52ae738fb5013fe868328de8ec243305b6f03632a386425111d3d28e534f8db4"
+          }
+        }
+      }
+    }
+  },
+  "sources": {
+    "assets": {
+      "41586_2026_10121_MOESM4_ESM.xlsx": {
+        "bytes": 40795798,
+        "download_path": "downloads/41586_2026_10121_MOESM4_ESM.xlsx",
+        "sha256": "4b6e20d1789021ee8f11f57af366a65680d25496de9351a9e781e9424716d824",
+        "source_path": "source/41586_2026_10121_MOESM4_ESM.xlsx",
+        "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10121-6/MediaObjects/41586_2026_10121_MOESM4_ESM.xlsx"
+      },
+      "41586_2026_10121_MOESM5_ESM.xlsx": {
+        "bytes": 19928224,
+        "download_path": "downloads/41586_2026_10121_MOESM5_ESM.xlsx",
+        "sha256": "3e62a3876b70e9c75951df26ed09ba552c3ba6f9f3b318934c1b01a5a42403b1",
+        "source_path": "source/41586_2026_10121_MOESM5_ESM.xlsx",
+        "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10121-6/MediaObjects/41586_2026_10121_MOESM5_ESM.xlsx"
+      },
+      "41586_2026_10121_MOESM9_ESM.xlsx": {
+        "bytes": 1617092,
+        "download_path": "downloads/41586_2026_10121_MOESM9_ESM.xlsx",
+        "sha256": "92929b4cef82797237c4c2be770feb744daa97255ac6dbfe3d53d5a34c996fbb",
+        "source_path": "source/41586_2026_10121_MOESM9_ESM.xlsx",
+        "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10121-6/MediaObjects/41586_2026_10121_MOESM9_ESM.xlsx"
+      },
+      "data_preprocess.zip": {
+        "bytes": 970231136,
+        "download_path": "downloads/data_preprocess.zip",
+        "sha256": "805b2459f3eea2f92c4d743724d05d87c290ae99f53aaf9b786e5393a8b0f303",
+        "url": "https://zenodo.org/api/records/15297965/files/data_preprocess.zip/content"
+      },
+      "data_satmut.zip": {
+        "bytes": 93320206,
+        "download_path": "downloads/data_satmut.zip",
+        "sha256": "57f1eca135327200fb5a354d280b880265f9c5156085f8ddcc8384dee74f2a76",
+        "url": "https://zenodo.org/api/records/15297965/files/data_satmut.zip/content"
+      }
+    },
+    "extracted_members": {
+      "core_mpra.txt.gz": {
+        "archive": "data_preprocess.zip",
+        "bytes": 246405584,
+        "member": "data/preprocess/core_mpra.txt.gz",
+        "sha256": "87f842579dc82ce9cabb3f0cc92cf18e595b7238aed93585fd1f78f81e49be4e",
+        "source_path": "source/core_mpra.txt.gz"
+      },
+      "haplos_master_table.txt.gz": {
+        "archive": "data_preprocess.zip",
+        "bytes": 13823337,
+        "member": "data/preprocess/haplos/haplos_master_table.txt.gz",
+        "sha256": "b6153ea0cf2dbefd18617ce2b29b85f924818af533de665e5f12ce781d69fee4",
+        "source_path": "source/haplos_master_table.txt.gz"
+      },
+      "satmut.txt.gz": {
+        "archive": "data_satmut.zip",
+        "bytes": 43681244,
+        "member": "data/satmut/satmut.txt.gz",
+        "sha256": "1e730c72325670856fdee67671e89ebc87874918299cb14dcb98407722ac3fd1",
+        "source_path": "source/satmut.txt.gz"
+      },
+      "satmut_sequences.txt.gz": {
+        "archive": "data_satmut.zip",
+        "bytes": 3455761,
+        "member": "data/satmut/satmut_sequences.txt.gz",
+        "sha256": "dd0080c8d451710e766e6b2dadb35e952da680183d47eb5775adc7fbaf91dea0",
+        "source_path": "source/satmut_sequences.txt.gz"
+      }
+    },
+    "paper": {
+      "doi": "10.1038/s41586-026-10121-6",
+      "title": "Functional dissection of complex trait variants at single-nucleotide resolution"
+    },
+    "zenodo_record": "15297965"
+  }
+}

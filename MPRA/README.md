@@ -26,7 +26,8 @@ The sequence columns contain only the designed insert. They do not contain the
 the published bases are preserved unchanged. The processor requires every
 official allele-1 oligo to become its allele-2 oligo through exactly the
 declared allele replacement. Detailed sequence QC columns remain available in
-the full files.
+the full files. Reference/alternate sequences span 73–200 bases and are not
+padded or truncated; indel alleles can change length.
 
 See the top-level [`README.md`](../README.md#oligo-adapters) for the exact
 adapter sequences.
@@ -39,9 +40,19 @@ adapter sequences.
 | `mpra-k562.parquet` | 680,409 |
 | `mpra-sknsh.parquet` | 678,842 |
 
-See [`../DATASETS.md`](../DATASETS.md) for association-row and measurement-unit
-definitions.
-
 In particular, public `log2_skew` is the source `log2Skew`, a separately
 fitted paired-model coefficient rather than
 `alt_activity - ref_activity`.
+
+`log2_skew_log_padj` preserves 412 source-native positive infinities. Consumers
+should mask that feature and retain an infinity indicator when finite inputs
+are required, not clip it.
+
+`pair_id` groups repeated rows for
+`(variant, cell_line, library, assay_id)`. Keep it together across
+machine-learning partitions, or group by `variant` for variant-held-out work.
+Cell-line files are access partitions only.
+
+Coordinate-like `variant` values come from heterogeneous cohorts without one
+uniform assembly declaration. The optional `hg38_variant` is source metadata,
+not a locally re-derived or independently validated locus.

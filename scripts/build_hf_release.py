@@ -3,20 +3,78 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common import schema_record, sha256, write_json
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import require, sha256
+from siraj_processing import MANIFEST_NAME
+
+
+RELEASES = {
+    "mpra": ("siraj-mpra", "MPRA/HF_DATASET_CARD.md"),
+    "variant_pairs": (
+        "siraj-variant-pairs",
+        "Variant-Pairs/HF_DATASET_CARD.md",
+    ),
+    "saturation": (
+        "siraj-saturation-mutagenesis",
+        "Saturation-Mutagenesis/HF_DATASET_CARD.md",
+    ),
+}
 
 
 def copy(source: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.unlink(missing_ok=True)
     shutil.copyfile(source, temporary)
-    temporary.replace(target)
+    require(
+        sha256(temporary) == sha256(source),
+        f"staged copy differs: {source}",
+    )
+    os.replace(temporary, target)
+
+
+def exact_flat_files(root: Path, expected: set[str]) -> None:
+    observed = set()
+    for child in root.iterdir():
+        require(
+            child.is_file() and not child.is_symlink(),
+            f"unexpected staged release entry: {child}",
+        )
+        observed.add(child.name)
+    require(
+        observed == expected,
+        f"release allowlist mismatch for {root}: "
+        f"expected {sorted(expected)}, observed {sorted(observed)}",
+    )
+
+
+def publish(staged: Path, target: Path) -> None:
+    token = uuid.uuid4().hex
+    backup = target.with_name(f".{target.name}.backup-{token}")
+    require(not backup.exists(), f"backup path already exists: {backup}")
+    moved_existing = False
+    if target.exists():
+        require(
+            target.is_dir() and not target.is_symlink(),
+            f"release target is not a plain directory: {target}",
+        )
+        os.replace(target, backup)
+        moved_existing = True
+    try:
+        os.replace(staged, target)
+    except Exception:
+        if moved_existing and backup.exists() and not target.exists():
+            os.replace(backup, target)
+        raise
+    if moved_existing:
+        shutil.rmtree(backup)
 
 
 def main() -> None:
@@ -27,54 +85,45 @@ def main() -> None:
     subprocess.run(
         [sys.executable, str(root / "scripts/verify_outputs.py")],
         check=True,
+        timeout=900,
     )
     manifest = json.loads(
-        (root / "release_manifest.json").read_text(encoding="utf-8")
+        (root / MANIFEST_NAME).read_text(encoding="utf-8")
     )
-    releases = {
-        "mpra": ("siraj-mpra", "HF_MPRA_DATASET_CARD.md"),
-        "variant_pairs": (
-            "siraj-variant-pairs",
-            "HF_VARIANT_PAIRS_DATASET_CARD.md",
-        ),
-        "saturation": (
-            "siraj-saturation-mutagenesis",
-            "HF_SATURATION_DATASET_CARD.md",
-        ),
-    }
-    for dataset_name, (directory, card) in releases.items():
-        target_root = args.output / directory
-        dataset = manifest["datasets"][dataset_name]
-        public_files = {}
-        for name, record in dataset["partitions"].items():
-            if name == "schema":
-                continue
-            source = root / record["path"]
-            target = target_root / source.name
-            copy(source, target)
-            public_files[name] = {
-                **record,
-                "path": target.name,
-                "schema": schema_record(target),
-                "sha256": sha256(target),
-            }
-        copy(root / card, target_root / "README.md")
-        write_json(
-            target_root / "release_manifest.json",
-            {
-                "paper": manifest["paper"],
-                "zenodo_record": manifest["zenodo_record"],
-                "source_files": manifest["source_files"],
-                "oligo_design": manifest["oligo_design"],
-                "published_view": {
-                    "kind": "curated_model_ready",
-                    "rows": dataset["rows"],
-                    "schema": dataset["partitions"]["schema"],
-                    "files": public_files,
-                },
-            },
-        )
-    print(f"built three curated Hugging Face releases under {args.output}")
+    outputs = manifest["outputs"]
+    output_root = args.output.resolve()
+    output_root.mkdir(parents=True, exist_ok=True)
+    staging_root = output_root / (
+        f".siraj-hf-staging-{uuid.uuid4().hex}"
+    )
+    require(not staging_root.exists(), f"staging path exists: {staging_root}")
+    staging_root.mkdir()
+    staged_releases = []
+    try:
+        for dataset_name, (directory, card) in RELEASES.items():
+            target_root = staging_root / directory
+            target_root.mkdir()
+            dataset = outputs["datasets"][dataset_name]
+            expected = {"README.md"}
+            for record in dataset["partitions"].values():
+                source = root / record["path"]
+                target = target_root / source.name
+                copy(source, target)
+                expected.add(target.name)
+            copy(root / card, target_root / "README.md")
+            exact_flat_files(target_root, expected)
+            staged_releases.append((target_root, output_root / directory))
+        for staged, target in staged_releases:
+            expected = {child.name for child in staged.iterdir()}
+            publish(staged, target)
+            exact_flat_files(target, expected)
+    finally:
+        if staging_root.exists():
+            shutil.rmtree(staging_root)
+    print(
+        f"built three exact cards-plus-curated-Parquet releases under "
+        f"{output_root}"
+    )
 
 
 if __name__ == "__main__":
