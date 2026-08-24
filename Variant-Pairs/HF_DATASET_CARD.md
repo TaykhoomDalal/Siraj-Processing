@@ -1,5 +1,11 @@
 ---
 license: other
+pretty_name: Siraj variant-pair MPRA
+tags:
+  - biology
+  - genomics
+  - regulatory-genomics
+  - mpra
 configs:
   - config_name: default
     data_files:
@@ -34,6 +40,8 @@ refalt_log2_skew`.
 Cell-type names are physical access partitions, not machine-learning
 train/test assignments. Group `pair_id` across cell lines and libraries when
 constructing evaluation partitions.
+The source release defines no canonical machine-learning split and no official
+evaluation metric.
 
 ## Oligo sequence convention
 

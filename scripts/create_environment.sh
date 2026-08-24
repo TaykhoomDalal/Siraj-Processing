@@ -76,7 +76,8 @@ environment_exists() {
 
 validate_environment() {
   "$mamba_command" run --name "$name" python -c \
-    'import numpy, openpyxl, pandas, pyarrow'
+    'import sys; sys.path.insert(0, sys.argv[1]); from siraj_processing import validate_runtime_lock; validate_runtime_lock()' \
+    "$root/scripts"
 }
 
 if $locked; then

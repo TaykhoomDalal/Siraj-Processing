@@ -1,5 +1,11 @@
 ---
 license: cc-by-nc-4.0
+pretty_name: Siraj saturation mutagenesis
+tags:
+  - biology
+  - genomics
+  - regulatory-genomics
+  - saturation-mutagenesis
 configs:
   - config_name: default
     data_files:
@@ -23,6 +29,8 @@ The table supports motif-grammar, compensatory-edit, local dependency, and
 model-localization analyses. Cell-type names are physical access partitions,
 not machine-learning train/test assignments. Group mutation families by
 `parent_context_id` (or at least `background_id`) for held-out evaluation.
+The source release defines no canonical machine-learning split and no official
+evaluation metric.
 
 Public `log2_skew` is the source `log2Skew` and satisfies
 `log2_skew = activity - baseline_activity`.

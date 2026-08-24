@@ -10,3 +10,5 @@ MPRA/*.parquet
 Variant-Pairs/*.parquet
 Saturation-Mutagenesis/*.parquet
 /.siraj-verification-staging-*/
+/.siraj-processing-staging-*/
+/.siraj-release-backup-*/

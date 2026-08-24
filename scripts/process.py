@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from siraj_processing import build_all
+from release import build_release
 
 
 def summarize(manifest: dict) -> dict:
@@ -22,13 +22,19 @@ def summarize(manifest: dict) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--full",
         action="store_true",
         help="also write separate *-full.parquet archival files",
     )
+    mode.add_argument(
+        "--curated-only",
+        action="store_true",
+        help="write only the curated Parquets and leave existing full files",
+    )
     args = parser.parse_args()
-    manifest = build_all(full=args.full)
+    manifest = build_release(full=args.full)
     print(
         json.dumps(
             summarize(manifest),

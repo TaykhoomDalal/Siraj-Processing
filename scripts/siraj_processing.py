@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import os
+import platform
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import openpyxl
 import numpy as np
@@ -18,7 +22,6 @@ from common import (
     schema_record,
     sha256,
     text_sha256,
-    write_json,
     write_parquet,
 )
 
@@ -29,6 +32,7 @@ MANIFEST_NAME = "manifest.json"
 MANIFEST = ROOT / MANIFEST_NAME
 PROCESSING_FILES = (
     "scripts/common.py",
+    "scripts/release.py",
     "scripts/siraj_processing.py",
     "scripts/process.py",
 )
@@ -731,6 +735,123 @@ def processing_identity() -> dict[str, Any]:
                 **file_identity(ROOT / ENVIRONMENT_LOCK),
             },
         },
+    }
+
+
+def validate_runtime_lock() -> dict[str, Any]:
+    lock_path = ROOT / ENVIRONMENT_LOCK
+    spec_path = ROOT / ENVIRONMENT_SPEC
+    require(lock_path.is_file(), f"missing runtime lock: {lock_path}")
+    require(spec_path.is_file(), f"missing environment spec: {spec_path}")
+    expected_spec_hash = None
+    expected_packages = {}
+    saw_explicit = False
+    for raw_line in lock_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if line.startswith("# environment.yml sha256: "):
+            expected_spec_hash = line.rsplit(": ", 1)[1]
+        if not line or line.startswith("#"):
+            continue
+        if line == "@EXPLICIT":
+            saw_explicit = True
+            continue
+        require(saw_explicit, "package appears before @EXPLICIT in runtime lock")
+        url, separator, digest = line.partition("#")
+        parsed = urlsplit(url)
+        parts = Path(parsed.path).parts
+        require(
+            separator
+            and len(digest) == 64
+            and len(parts) >= 2,
+            f"invalid explicit-lock entry: {line}",
+        )
+        filename = parts[-1]
+        require(
+            filename not in expected_packages,
+            f"duplicate package filename in runtime lock: {filename}",
+        )
+        expected_packages[filename] = {
+            "sha256": digest,
+            "subdir": parts[-2],
+        }
+    require(saw_explicit and expected_packages, "runtime lock is not explicit")
+    require(
+        expected_spec_hash == sha256(spec_path),
+        "environment.yml differs from the runtime-lock header",
+    )
+    require(
+        platform.system() == "Linux"
+        and platform.machine().lower() in {"x86_64", "amd64"},
+        "official processing requires the locked linux-64 platform",
+    )
+
+    metadata_root = Path(sys.prefix) / "conda-meta"
+    require(
+        metadata_root.is_dir(),
+        "processing must run inside the locked Conda/Mamba environment",
+    )
+    installed_packages = {}
+    installed_versions = {}
+    for metadata_path in metadata_root.glob("*.json"):
+        record = json.loads(metadata_path.read_text(encoding="utf-8"))
+        filename = record.get("fn")
+        name = record.get("name")
+        require(
+            filename
+            and name
+            and record.get("sha256")
+            and record.get("subdir"),
+            f"incomplete installed package metadata: {metadata_path}",
+        )
+        require(
+            filename not in installed_packages,
+            f"duplicate installed package filename: {filename}",
+        )
+        installed_packages[filename] = {
+            "sha256": record["sha256"],
+            "subdir": record["subdir"],
+        }
+        installed_versions[name] = record["version"]
+
+    missing = sorted(set(expected_packages) - set(installed_packages))
+    extra = sorted(set(installed_packages) - set(expected_packages))
+    require(
+        not missing and not extra,
+        "runtime package set differs from the committed lock; "
+        f"missing={missing[:5]}, extra={extra[:5]}. "
+        "Recreate it with scripts/create_environment.sh --locked",
+    )
+    mismatched = sorted(
+        filename
+        for filename, expected in expected_packages.items()
+        if installed_packages[filename] != expected
+    )
+    require(
+        not mismatched,
+        "runtime package builds or hashes differ from the committed lock: "
+        f"{mismatched[:5]}",
+    )
+    for distribution in ("numpy", "openpyxl", "pandas", "pyarrow"):
+        require(
+            importlib.metadata.version(distribution)
+            == installed_versions[distribution],
+            f"imported {distribution} version differs from Conda metadata",
+        )
+    require(
+        ".".join(map(str, sys.version_info[:3]))
+        == installed_versions["python"],
+        "running Python version differs from the committed lock",
+    )
+    prefix = Path(sys.prefix).resolve()
+    for module in (np, openpyxl, pd, pq):
+        require(
+            Path(module.__file__).resolve().is_relative_to(prefix),
+            f"imported module is outside the locked environment: "
+            f"{module.__name__}",
+        )
+    return {
+        "platform": "linux-64",
+        "packages": len(expected_packages),
     }
 
 
@@ -1569,6 +1690,8 @@ def process_saturation(
         set(frame["indel"].dropna().unique()) <= {"yes"},
         "unexpected saturation indel value",
     )
+    indel_rows = int(frame["indel"].eq("yes").sum())
+    require(indel_rows == 9_472, "saturation indel row count changed")
     skew_error = (
         frame["log2Skew"]
         - frame["log2FC"]
@@ -1644,6 +1767,7 @@ def process_saturation(
             "baseline_rows_where_mut_base_is_metadata_not_sequence": int(
                 (~mutation_matches & ~nonbaseline).sum()
             ),
+            "indel_rows": indel_rows,
         },
         "measurement_identity": {
             "formula": "log2Skew = log2FC - log2FC_baseline",
@@ -1712,5 +1836,4 @@ def build_all(
         },
         "contracts": ASSAY_CONTRACTS,
     }
-    write_json(output_root / MANIFEST_NAME, manifest)
     return manifest

@@ -34,6 +34,8 @@ scripts/
 |-- common.py
 |-- download_data.py
 |-- process.py
+|-- refresh_manifest.py
+|-- release.py
 |-- siraj_processing.py
 |-- verify_outputs.py
 |-- build_hf_release.py
@@ -66,13 +68,14 @@ whole-release orchestration, verification, and Hub packaging stay under
   variant-pair `pair_id`, and saturation `parent_context_id` (or at least
   `background_id`).
 - Raw downloads, extracted inputs, and generated Parquets are gitignored.
-  `manifest.json` is used internally by the downloader and verifier to pin
-  sources and generated outputs. No Hugging Face manifest is generated.
-- Parquets are atomically replaced file-by-file and `manifest.json` is written
-  last. Whole-directory processing staging is intentionally avoided because
-  the release spans large assay-owned directories; closed-world verification
-  detects mixed or stale sets. Hub releases do use fresh exact-allowlist
-  staging and same-filesystem replacement.
+  The committed `manifest.json` is the golden source/output declaration used
+  by the downloader and verifier. Normal processing never rewrites it.
+- Whole-release processing builds all requested Parquets in repository-local
+  staging, compares them with the committed manifest, and only then replaces
+  the release files with rollback backups. Curated-only orchestration removes
+  full artifacts only after curated verification succeeds.
+- Manifest refresh is a separate maintainer action. Hub releases likewise use
+  fresh exact-allowlist staging and same-filesystem replacement.
 - Rights remain component-specific; see [NOTICE.md](NOTICE.md).
 
 ## Outputs
@@ -145,7 +148,9 @@ The default command solves `environment.yml`; `--locked` uses
 `environment-lock-linux-64.txt` and requires Linux x86-64. An optional
 environment name can be positional or passed with `--name`. There is no
 `requirements-lock.txt` because the environment has no pip-managed
-dependencies.
+dependencies. Environment creation and every processing/verification entry
+point validate the platform and exact installed Conda package builds and
+hashes against the committed explicit lock.
 
 ## Build
 
@@ -183,6 +188,16 @@ mamba run --name siraj-processing python scripts/download_data.py \
   --reuse-methods-supplement /path/to/41586_2026_10121_MOESM5_ESM.xlsx \
   --reuse-supplement /path/to/41586_2026_10121_MOESM9_ESM.xlsx
 mamba run --name siraj-processing python scripts/process.py --full
+mamba run --name siraj-processing python scripts/verify_outputs.py
+```
+
+Normal processing stages the release and requires its generated declarations
+and hashes to match the committed golden manifest before replacing any output.
+It cannot bless changed data. After reviewing an intentional processing
+change, a maintainer explicitly refreshes the full golden release with:
+
+```bash
+mamba run --name siraj-processing python scripts/refresh_manifest.py
 mamba run --name siraj-processing python scripts/verify_outputs.py
 ```
 
@@ -255,7 +270,9 @@ This writes `siraj-mpra/`, `siraj-variant-pairs/`, and
 `siraj-saturation-mutagenesis/` under the requested output directory, each
 with exactly its dataset card and curated flat Parquet files. Each target is
 built in fresh staging and replaced from an exact allowlist; processing
-manifests, full Parquets, and stale sidecars are never copied.
+manifests, full Parquets, and stale sidecars are never copied. The builder
+requires a clean Git HEAD and rewrites each card's processing link to that
+immutable commit.
 
 ## Verification
 
@@ -265,8 +282,10 @@ mamba run --name siraj-processing python scripts/verify_outputs.py
 
 The default verifier checks every curated and declared full Parquet
 against tracked hashes, byte sizes, row counts, and ordered Arrow schemas. It
-also rejects undeclared files in the output directories. Use `--curated-only`
-only as an explicit opt-out from reading the full files.
+also rejects undeclared files in the output directories and checks concrete
+partition, sequence, grouping, measurement, and evaluation-status properties
+against manifest declarations. Use `--curated-only` only as an explicit
+opt-out from reading the full files.
 
 ```bash
 mamba run --name siraj-processing python scripts/verify_outputs.py \

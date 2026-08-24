@@ -1,5 +1,11 @@
 ---
 license: other
+pretty_name: Siraj MPRA measurements
+tags:
+  - biology
+  - genomics
+  - regulatory-genomics
+  - mpra
 configs:
   - config_name: default
     data_files:
@@ -34,6 +40,8 @@ the linked processing repository.
 Cell-type names are physical access partitions, not machine-learning
 train/test assignments. Keep each `pair_id` together across association
 contexts, or group by `variant` for variant-held-out evaluation.
+The source release defines no canonical machine-learning split and no official
+evaluation metric.
 
 `log2_skew` is the source `log2Skew`, the published paired-model
 coefficient. It is not the arithmetic difference

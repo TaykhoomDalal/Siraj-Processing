@@ -49,19 +49,17 @@ fi
 process_args=("--full")
 verify_args=()
 if [[ "$mode" == "curated" ]]; then
-  process_args=()
+  process_args=("--curated-only")
   verify_args=("--curated-only")
 fi
 
 "$mamba_command" run --name "$environment_name" \
   python "$root/scripts/download_data.py" "${download_args[@]}"
-if [[ "$mode" == "curated" ]]; then
-  rm -f \
-    "$root"/MPRA/mpra-*-full.parquet \
-    "$root"/Variant-Pairs/variant-pairs-*-full.parquet \
-    "$root"/Saturation-Mutagenesis/saturation-*-full.parquet
-fi
 "$mamba_command" run --name "$environment_name" \
   python "$root/scripts/process.py" "${process_args[@]}"
 "$mamba_command" run --name "$environment_name" \
   python "$root/scripts/verify_outputs.py" "${verify_args[@]}"
+if [[ "$mode" == "curated" ]]; then
+  "$mamba_command" run --name "$environment_name" \
+    python "$root/scripts/remove_full_outputs.py"
+fi

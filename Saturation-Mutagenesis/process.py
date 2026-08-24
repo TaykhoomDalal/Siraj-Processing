@@ -8,13 +8,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from siraj_processing import DATA_ROOT, process_saturation, validate_sources
+from siraj_processing import (
+    DATA_ROOT,
+    process_saturation,
+    validate_runtime_lock,
+    validate_sources,
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
     args = parser.parse_args()
+    validate_runtime_lock()
     before = validate_sources()
     result = process_saturation(ROOT, DATA_ROOT, full=args.full)
     if before != validate_sources():

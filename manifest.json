@@ -1431,6 +1431,7 @@
         "sequence_geometry": {
           "baseline_rows": 756,
           "baseline_rows_where_mut_base_is_metadata_not_sequence": 382,
+          "indel_rows": 9472,
           "nonbaseline_rows_checked": 453336,
           "nonbaseline_rows_matching_mutation": 453336
         },
@@ -2310,12 +2311,16 @@
             "sha256": "76b8d6ea3e6f0273f7fa1a43e0c99726c8edca2d2b276ad7afa964c154bf730f"
           },
           "scripts/process.py": {
-            "bytes": 913,
-            "sha256": "8287812b83c42507002c562a4920a5698ebde1045a875739369ff24ab0287200"
+            "bytes": 1121,
+            "sha256": "2dd6f283330ec42314d8fc19d1ac7f5bb341bd2e45438bed75b65ec386bad148"
+          },
+          "scripts/release.py": {
+            "bytes": 6432,
+            "sha256": "9f657965022dd61d40a9048b57562c16b51c8351f3bc3fd2707987565be5fc73"
           },
           "scripts/siraj_processing.py": {
-            "bytes": 54013,
-            "sha256": "52ae738fb5013fe868328de8ec243305b6f03632a386425111d3d28e534f8db4"
+            "bytes": 58483,
+            "sha256": "8522bc7576596195ba84915489f207a950e9dc23f70d102f9ef4cf3bf9cf1ae5"
           }
         }
       }

@@ -8,16 +8,19 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import require, schema_record, sha256
+from release import manifest_view
 from siraj_processing import (
-    ASSAY_CONTRACTS,
     MANIFEST_NAME,
     ROOT,
     build_all,
     processing_identity,
+    validate_runtime_lock,
     validate_sources,
 )
 
@@ -31,29 +34,6 @@ STATIC_DATASET_FILES = {
         "process.py",
     },
 }
-
-
-def without_full(manifest: dict[str, Any]) -> dict[str, Any]:
-    datasets = {}
-    for name, dataset in manifest["outputs"]["datasets"].items():
-        record = {
-            key: value
-            for key, value in dataset.items()
-            if key != "full_partitions"
-        }
-        record["arrow_schemas"] = {
-            key: value
-            for key, value in dataset["arrow_schemas"].items()
-            if key != "full"
-        }
-        datasets[name] = record
-    return {
-        **manifest,
-        "outputs": {
-            **manifest["outputs"],
-            "datasets": datasets,
-        },
-    }
 
 
 def manifest_records(
@@ -170,9 +150,10 @@ def verify_assay_contracts(manifest: dict[str, Any]) -> None:
     outputs = manifest["outputs"]
     contracts = manifest["contracts"]
     require(
-        contracts == ASSAY_CONTRACTS
-        and set(outputs["datasets"]) == set(contracts),
-        "contract dataset set or definitions differ",
+        set(outputs["datasets"])
+        == set(contracts)
+        == {"mpra", "variant_pairs", "saturation"},
+        "contract dataset set differs",
     )
     for name, contract in contracts.items():
         dataset = outputs["datasets"][name]
@@ -192,17 +173,59 @@ def verify_assay_contracts(manifest: dict[str, Any]) -> None:
             field["name"]
             for field in dataset["arrow_schemas"]["curated"]
         }
-        sequence_columns = {
-            record["name"] for record in contract["sequence_columns"]
-        }
-        target_columns = {
-            column
-            for kind in ("primary", "auxiliary")
-            for column in contract["target_columns"][kind]
-        }
+        require(
+            len(schema_names) == len(dataset["arrow_schemas"]["curated"]),
+            f"duplicate curated schema field: {name}",
+        )
+        require("split" not in schema_names, f"invented ML split column: {name}")
+        sequence_records = contract["sequence_columns"]
+        require(
+            isinstance(sequence_records, list) and sequence_records,
+            f"assay sequence declarations are missing: {name}",
+        )
+        sequence_columns = {record.get("name") for record in sequence_records}
+        require(
+            None not in sequence_columns
+            and len(sequence_columns) == len(sequence_records)
+            and all(
+                isinstance(record.get("source"), str)
+                and record["source"].strip()
+                for record in sequence_records
+            ),
+            f"assay sequence declarations are incomplete: {name}",
+        )
+        targets = contract["target_columns"]
+        require(
+            set(targets) == {"primary", "auxiliary"}
+            and isinstance(targets["primary"], list)
+            and targets["primary"]
+            and isinstance(targets["auxiliary"], list),
+            f"assay target declarations are malformed: {name}",
+        )
+        target_columns = set(targets["primary"] + targets["auxiliary"])
+        require(
+            len(target_columns)
+            == len(targets["primary"]) + len(targets["auxiliary"]),
+            f"duplicate assay target declaration: {name}",
+        )
+        grouping_records = contract["grouping_ids"]
+        require(
+            isinstance(grouping_records, list) and grouping_records,
+            f"assay grouping declarations are missing: {name}",
+        )
         grouping_columns = {
-            record["column"] for record in contract["grouping_ids"]
+            record.get("column") for record in grouping_records
         }
+        require(
+            None not in grouping_columns
+            and len(grouping_columns) == len(grouping_records)
+            and all(
+                isinstance(record.get("unit"), str)
+                and record["unit"].strip()
+                for record in grouping_records
+            ),
+            f"assay grouping declarations are incomplete: {name}",
+        )
         access = contract["access_partition"]
         require(
             sequence_columns
@@ -211,11 +234,6 @@ def verify_assay_contracts(manifest: dict[str, Any]) -> None:
             | {access["column"]}
             <= schema_names,
             f"assay-contract columns missing from curated schema: {name}",
-        )
-        require(
-            all(record.get("source") for record in contract["sequence_columns"])
-            and all(record.get("unit") for record in contract["grouping_ids"]),
-            f"assay-contract sequence/group semantics are incomplete: {name}",
         )
         require(
             access
@@ -237,12 +255,307 @@ def verify_assay_contracts(manifest: dict[str, Any]) -> None:
             and evaluation.get("official_evaluation_metric") is None
             and set(evaluation.get("unknown", []))
             == {"official_ml_split", "official_evaluation_metric"}
-            and evaluation.get("known"),
+            and isinstance(evaluation.get("known"), list)
+            and evaluation["known"],
             f"assay evaluation status is incomplete: {name}",
         )
         require(
-            all(contract["coordinate_limitations"]),
+            isinstance(contract["coordinate_limitations"], list)
+            and contract["coordinate_limitations"]
+            and all(
+                isinstance(limit, str) and limit.strip()
+                for limit in contract["coordinate_limitations"]
+            ),
             f"assay coordinate limitations are missing: {name}",
+        )
+        verify_concrete_dataset(name, dataset, contract)
+
+
+def batch_array(batch, name: str, dtype=None) -> np.ndarray:
+    values = batch.column(name).to_numpy(zero_copy_only=False)
+    return np.asarray(values, dtype=dtype)
+
+
+def verify_concrete_dataset(
+    name: str,
+    dataset: dict[str, Any],
+    contract: dict[str, Any],
+) -> None:
+    sequence_columns = [
+        record["name"] for record in contract["sequence_columns"]
+    ]
+    grouping_columns = [
+        record["column"] for record in contract["grouping_ids"]
+    ]
+    access_column = contract["access_partition"]["column"]
+    columns = set(sequence_columns + grouping_columns + [access_column])
+    if name == "mpra":
+        columns.update(
+            {
+                "alt_activity",
+                "log2_skew",
+                "log2_skew_log_padj",
+                "ref_activity",
+            }
+        )
+    elif name == "variant_pairs":
+        columns.update(
+            {
+                "altalt_is_active",
+                "altalt_log2_skew",
+                "altref_is_active",
+                "altref_log2_skew",
+                "any_active",
+                "interaction_log2_skew",
+                "refalt_is_active",
+                "refalt_log2_skew",
+                "refref_is_active",
+                "sequence_geometry_valid",
+                "sequence_orientation",
+            }
+        )
+    else:
+        columns.update(
+            {
+                "activity",
+                "baseline_activity",
+                "is_indel",
+                "log2_skew",
+                "sequence_geometry_valid",
+            }
+        )
+    schema_names = {
+        field["name"] for field in dataset["arrow_schemas"]["curated"]
+    }
+    require(
+        columns <= schema_names,
+        f"concrete verification columns are missing: {name}",
+    )
+
+    rows = 0
+    absolute_error_sum = 0.0
+    finite_rows = 0
+    nonidentical_rows = 0
+    maximum_error = 0.0
+    positive_infinities = 0
+    rr_only_active_rows = 0
+    indel_rows = 0
+    sequence_pattern = "^[ACGTN]+$" if name == "mpra" else "^[ACGT]+$"
+    for partition, record in dataset["partitions"].items():
+        path = safe_output_path(record["path"])
+        partition_rows = 0
+        observed_cell_lines = set()
+        parquet = pq.ParquetFile(path)
+        for batch in parquet.iter_batches(
+            columns=sorted(columns),
+            batch_size=131_072,
+        ):
+            rows += batch.num_rows
+            partition_rows += batch.num_rows
+            for column in sequence_columns:
+                values = batch.column(column)
+                require(
+                    values.null_count == 0
+                    and pc.all(
+                        pc.fill_null(
+                            pc.match_substring_regex(
+                                values,
+                                sequence_pattern,
+                            ),
+                            False,
+                        )
+                    ).as_py(),
+                    f"invalid assayed sequence values: {name}/{partition}",
+                )
+            for column in grouping_columns:
+                require(
+                    batch.column(column).null_count == 0,
+                    f"null grouping identifier: {name}/{partition}/{column}",
+                )
+            cell_values = batch.column(access_column)
+            require(
+                cell_values.null_count == 0,
+                f"null access partition: {name}/{partition}",
+            )
+            observed_cell_lines.update(pc.unique(cell_values).to_pylist())
+
+            if name == "mpra":
+                difference = (
+                    batch_array(batch, "alt_activity", float)
+                    - batch_array(batch, "ref_activity", float)
+                    - batch_array(batch, "log2_skew", float)
+                )
+                finite = np.isfinite(difference)
+                errors = np.abs(difference[finite])
+                finite_rows += int(finite.sum())
+                nonidentical_rows += int((errors > 1e-10).sum())
+                absolute_error_sum += float(errors.sum())
+                maximum_error = max(
+                    maximum_error,
+                    float(errors.max(initial=0.0)),
+                )
+                positive_infinities += int(
+                    np.isposinf(
+                        batch_array(batch, "log2_skew_log_padj", float)
+                    ).sum()
+                )
+                require(
+                    pc.all(
+                        pc.invert(
+                            pc.equal(
+                                batch.column("sequence"),
+                                batch.column("alt_sequence"),
+                            )
+                        )
+                    ).as_py(),
+                    f"MPRA allele sequences unexpectedly match: {partition}",
+                )
+            elif name == "variant_pairs":
+                error = np.abs(
+                    batch_array(batch, "interaction_log2_skew", float)
+                    - batch_array(batch, "altalt_log2_skew", float)
+                    + batch_array(batch, "altref_log2_skew", float)
+                    + batch_array(batch, "refalt_log2_skew", float)
+                )
+                require(
+                    np.isfinite(error).all(),
+                    f"non-finite pair contrast: {partition}",
+                )
+                maximum_error = max(
+                    maximum_error,
+                    float(error.max(initial=0.0)),
+                )
+                nonreference_active = (
+                    batch_array(batch, "altref_is_active", bool)
+                    | batch_array(batch, "refalt_is_active", bool)
+                    | batch_array(batch, "altalt_is_active", bool)
+                )
+                require(
+                    np.array_equal(
+                        batch_array(batch, "any_active", bool),
+                        nonreference_active,
+                    ),
+                    f"variant-pair any_active semantics differ: {partition}",
+                )
+                rr_only_active_rows += int(
+                    (
+                        batch_array(batch, "refref_is_active", bool)
+                        & ~nonreference_active
+                    ).sum()
+                )
+                require(
+                    batch.column("sequence_geometry_valid").null_count == 0
+                    and pc.all(
+                        batch.column("sequence_geometry_valid")
+                    ).as_py(),
+                    f"invalid variant-pair sequence geometry: {partition}",
+                )
+                require(
+                    set(
+                        pc.unique(
+                            batch.column("sequence_orientation")
+                        ).to_pylist()
+                    )
+                    == {"direct"},
+                    f"unexpected variant-pair sequence orientation: {partition}",
+                )
+            else:
+                error = np.abs(
+                    batch_array(batch, "log2_skew", float)
+                    - batch_array(batch, "activity", float)
+                    + batch_array(batch, "baseline_activity", float)
+                )
+                require(
+                    np.isfinite(error).all(),
+                    f"non-finite saturation contrast: {partition}",
+                )
+                maximum_error = max(
+                    maximum_error,
+                    float(error.max(initial=0.0)),
+                )
+                require(
+                    batch.column("sequence_geometry_valid").null_count == 0
+                    and pc.all(
+                        batch.column("sequence_geometry_valid")
+                    ).as_py(),
+                    f"invalid saturation sequence geometry: {partition}",
+                )
+                indel_rows += int(
+                    batch_array(batch, "is_indel", bool).sum()
+                )
+        require(
+            partition_rows == record["rows"],
+            f"partition row declaration differs: {name}/{partition}",
+        )
+        require(
+            observed_cell_lines == {partition.upper()},
+            f"physical access partition values differ: {name}/{partition}",
+        )
+
+    require(rows == dataset["rows"], f"dataset row declaration differs: {name}")
+    identity = dataset["measurement_identity"]
+    if name == "mpra":
+        require(
+            identity.get("log2Skew_definition")
+            == "published paired-model coefficient; not B_log2FC - A_log2FC",
+            "MPRA paired-fit declaration differs",
+        )
+        require(
+            finite_rows == identity.get("finite_rows")
+            and nonidentical_rows
+            == identity.get("rows_different_from_direct_subtraction")
+            and positive_infinities
+            == identity.get("log2_skew_log_padj_positive_infinity_rows"),
+            "MPRA concrete measurement counts differ from manifest",
+        )
+        require(
+            np.isclose(
+                absolute_error_sum / finite_rows,
+                identity.get("mean_absolute_direct_subtraction_difference"),
+                rtol=1e-12,
+                atol=1e-15,
+            )
+            and np.isclose(
+                maximum_error,
+                identity.get("maximum_absolute_direct_subtraction_difference"),
+                rtol=1e-12,
+                atol=1e-15,
+            ),
+            "MPRA paired-fit summary differs from manifest",
+        )
+    elif name == "variant_pairs":
+        require(
+            identity.get("formula")
+            == (
+                "int_log2Skew = altalt_log2Skew - altref_log2Skew "
+                "- refalt_log2Skew"
+            )
+            and "RR baseline excluded"
+            in identity.get("any_active_definition", "")
+            and maximum_error <= 1e-10
+            and np.isclose(
+                maximum_error,
+                identity.get("maximum_absolute_error"),
+                rtol=1e-12,
+                atol=1e-15,
+            )
+            and rr_only_active_rows == identity.get("rr_only_active_rows"),
+            "variant-pair measurement declarations differ from data",
+        )
+    else:
+        require(
+            identity.get("formula")
+            == "log2Skew = log2FC - log2FC_baseline"
+            and maximum_error <= 1e-10
+            and np.isclose(
+                maximum_error,
+                identity.get("maximum_absolute_error"),
+                rtol=1e-12,
+                atol=1e-15,
+            )
+            and indel_rows
+            == dataset["sequence_geometry"].get("indel_rows"),
+            "saturation measurement declarations differ from data",
         )
 
 
@@ -262,7 +575,6 @@ def verify_manifest(
         "processing or environment identity differs from manifest",
     )
     validate_sources()
-    verify_assay_contracts(manifest)
     verify_closed_world(manifest, include_full=include_full)
     records = manifest_records(manifest, include_full=include_full)
     require(records, "manifest has no requested outputs")
@@ -273,6 +585,7 @@ def verify_manifest(
             f"missing {view} Arrow schema: {dataset_name}",
         )
         verify_record(dataset, view, partition, record)
+    verify_assay_contracts(manifest)
     full_count = sum(view == "full" for _, view, _, _ in records)
     return len(records) - full_count, full_count
 
@@ -287,7 +600,7 @@ def reconstruct(
     ) as temporary:
         rebuilt_root = Path(temporary)
         rebuilt = build_all(rebuilt_root, full=include_full)
-        expected = observed if include_full else without_full(observed)
+        expected = manifest_view(observed, include_full=include_full)
         require(
             rebuilt == expected,
             "same-implementation reconstruction manifest differs",
@@ -332,6 +645,7 @@ def main() -> None:
     )
     manifest_path = ROOT / MANIFEST_NAME
     require(manifest_path.is_file(), f"missing {MANIFEST_NAME}")
+    validate_runtime_lock()
     observed = json.loads(manifest_path.read_text(encoding="utf-8"))
     include_full = not args.curated_only
     curated_count, full_count = verify_manifest(
