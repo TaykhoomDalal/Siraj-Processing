@@ -65,8 +65,10 @@ whole-release orchestration, verification, and Hub packaging stay under
   is unavailable. Sequence-geometry validation proves oligo consistency, not
   reference-genome placement or liftover.
 - Recommended grouping is MPRA `pair_id` (or `variant` for variant holdout),
-  variant-pair `pair_id`, and saturation `parent_context_id` (or at least
-  `background_id`).
+  variant-pair `component_id` for strict variant-disjoint evaluation (or
+  `variant_pair_group_id` for pair-held-out evaluation), and saturation
+  `parent_context_id` (or at least `background_id`). Variant-pair `pair_id`
+  is only an exact center/window design identifier.
 - Raw downloads, extracted inputs, and generated Parquets are gitignored.
   Normal download, processing, and verification read `HEAD:manifest.json`
   and require the working-tree copy to be byte-identical before use.
@@ -107,7 +109,7 @@ Saturation-Mutagenesis/
 ```
 
 Every standard table retains all rows while selecting the primary identifiers,
-measurements, sequences, and biological context: 31 MPRA columns, 42
+measurements, sequences, and biological context: 31 MPRA columns, 45
 variant-pair columns, and 39 saturation columns. Comparable fields use the
 same model-facing names where their meaning is genuinely shared:
 `source_index`, `pair_id`, `sequence`, and `cell_line`. MPRA additionally has
@@ -119,7 +121,7 @@ table. No `split` column is invented because the cell-type files are not
 machine-learning train/test partitions.
 
 The optional `*-full.parquet` files retain every processed column: 119 for
-MPRA, 115 for variant pairs, and 43 for saturation mutagenesis.
+MPRA, 118 for variant pairs, and 43 for saturation mutagenesis.
 
 | Assay family | Rows | Cell-type files |
 |---|---:|---:|
@@ -134,8 +136,9 @@ states, and 189–200 for saturation constructs. Indel designs are preserved;
 
 For machine-learning evaluation, group repeated biology rather than treating
 the cell-line files as ready-made splits: MPRA by `pair_id` (or `variant`),
-variant pairs by `pair_id`, and saturation mutation families by
-`parent_context_id`.
+variant pairs by `component_id` for strict variant-disjoint evaluation (or
+`variant_pair_group_id` for pair-held-out evaluation), and saturation
+mutation families by `parent_context_id`.
 
 ## Environment
 
@@ -209,9 +212,17 @@ After review, stage/publish and verify only through the explicit refresh mode:
 ```bash
 mamba run --name siraj-processing python scripts/process.py --full \
   --candidate-manifest /review/path/siraj-manifest-candidate.json
-mamba run --name siraj-processing python scripts/verify_outputs.py \
+mamba run --name siraj-processing python scripts/verify_outputs.py --full \
   --candidate-manifest /review/path/siraj-manifest-candidate.json
 ```
+
+Candidate processing and verification require exactly one explicit mode:
+`--full` or `--curated-only`. This prevents a reviewed candidate from being
+used across mixed curated/full generations. `scripts/run_all.sh` snapshots a
+candidate once into an exclusive read-only repository-local file, records its
+SHA-256, and passes that same snapshot and expected digest to download,
+processing, and verification. Mutation or replacement of the snapshot is
+rejected, and the snapshot is retained until the complete workflow exits.
 
 The reviewed candidate must then replace `manifest.json` in the same commit as
 the processing change. Until that commit exists, normal commands intentionally
@@ -270,7 +281,8 @@ Hub builder:
 
 - MPRA: all 2,720,352 association-context rows and 31 selected/derived columns,
   including a stable pair ID, context count, and representative flag;
-- variant pairs: all rows and 42 primary measurement/sequence columns; and
+- variant pairs: all rows and 45 selected measurement, sequence, and grouping
+  columns; and
 - saturation mutagenesis: all rows and 39 primary measurement/sequence
   columns.
 
@@ -294,13 +306,24 @@ processing and documentation links rather than commit-specific URLs. Exact
 processing revisions remain internal manifest/provenance data. Card bytes are
 loaded from the captured clean HEAD Git blobs, and concurrent publishers
 serialize on an output-root-scoped OS file lock through pointer validation and
-generation cleanup.
+generation cleanup. While holding that lock, startup and final cleanup remove
+exact stale managed `.pointer-<uuid>` symlinks left by interruption. A valid
+managed `.rollback-<uuid>` symlink is durable recovery state: startup
+atomically restores the public pointer to its contained generation before
+removing the rejected generation. Malformed, symlinked-generation, and
+outside-root sidecars are rejected without changing the public pointer or
+external target. Before every public pointer replacement, the builder
+exclusively writes and fsyncs a journal containing the staged generation and
+the previous direct generation pointer (or explicit no-previous state). The
+journal is cleared only after staged-release validation succeeds; startup
+rolls back any journaled unvalidated pointer before generation cleanup.
 
 ## Verification
 
 ```bash
 mamba run --name siraj-processing python scripts/verify_outputs.py
 mamba run --name siraj-processing python scripts/test_locking.py -v
+mamba run --name siraj-processing python scripts/test_candidate_modes.py -v
 ```
 
 The default verifier checks every curated and declared full Parquet

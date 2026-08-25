@@ -38,8 +38,9 @@ The released normalized values satisfy
 refalt_log2_skew`.
 
 Cell-type names are physical access partitions, not machine-learning
-train/test assignments. Group `pair_id` across cell lines and libraries when
-constructing evaluation partitions.
+train/test assignments. For strict variant-disjoint evaluation, group by
+`component_id`; for pair-held-out evaluation, group by
+`variant_pair_group_id`. `pair_id` is only the exact center/window design.
 The source release defines no canonical machine-learning split and no official
 evaluation metric.
 
@@ -70,13 +71,16 @@ measured designs have unequal lengths among their four states.
 
 ## Columns
 
-The public table contains 42 selected columns. The complete 115-column source
+The public table contains 45 selected columns. The complete 118-column source
 table remains reproducible with `--full` in the linked processing repository.
 
 | Columns | Meaning |
 |---|---|
 | `source_index` | Zero-based data-row index in `haplos_master_table.txt.gz`. |
 | `pair_id` | Stable hash-derived identifier for the variant pair, center, and window. |
+| `ordered_variant_pair_id` | Canonical ordered `(variant1, variant2)` identity, independent of center, window, cell line, and library. |
+| `variant_pair_group_id` | Canonical unordered biological pair identity for pair-held-out evaluation. |
+| `component_id` | Connected component of the shared-variant graph; use this for strict variant-disjoint train/test evaluation. |
 | `sequence`, `altref_sequence`, `refalt_sequence`, `altalt_sequence` | Exact official Supplementary Table 18 `RR`, `AR`, `RA`, and `AA` oligos. |
 | `label` | Published interaction `emVar` call. |
 | `interaction_log2_skew`, `interaction_log2_skew_se`, `interaction_log2_skew_padj` | Published normalized double-edit interaction, standard error, and adjusted significance score. |
@@ -93,6 +97,10 @@ table remains reproducible with `--full` in the linked processing repository.
 | `any_active`, `any_emvar` | `any_active` is the OR of `altref`, `refalt`, and `altalt` activity and intentionally excludes the `refref`/`RR` baseline. `any_emvar` likewise summarizes non-reference states. |
 | `sequence_orientation` | Orientation in which all four declared allele transitions validate; all released designs are direct. |
 | `sequence_geometry_valid` | `True` only when all four required state transitions match the declared alleles. |
+
+The 2,522 unordered biological pair groups form 1,832 connected components
+over 4,080 variants. Exact repeated four-state sequence cycles never cross a
+`variant_pair_group_id`.
 
 The complete `--full` output additionally retains raw count summaries,
 sequence lengths, regulatory annotations, and every other processed source

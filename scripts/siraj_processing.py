@@ -246,6 +246,9 @@ MPRA_PUBLIC_RENAME = {
 PAIR_PUBLIC_COLUMNS = [
     "source_index",
     "design_id",
+    "ordered_variant_pair_id",
+    "variant_pair_group_id",
+    "component_id",
     "rr_sequence",
     "ar_sequence",
     "ra_sequence",
@@ -530,6 +533,27 @@ ASSAY_CONTRACTS = {
                     "keep together across cell lines and libraries"
                 ),
             },
+            {
+                "column": "ordered_variant_pair_id",
+                "unit": (
+                    "ordered biological pair (variant1, variant2), "
+                    "independent of center, window, cell line, and library"
+                ),
+            },
+            {
+                "column": "variant_pair_group_id",
+                "unit": (
+                    "canonical unordered biological pair {variant1, "
+                    "variant2}; minimum pair-held-out evaluation group"
+                ),
+            },
+            {
+                "column": "component_id",
+                "unit": (
+                    "connected component of the unordered variant graph; "
+                    "strict variant-disjoint evaluation group"
+                ),
+            },
         ],
         "evaluation_status": {
             "known": [
@@ -664,7 +688,15 @@ def candidate_manifest_path(path: Path) -> Path:
     return candidate
 
 
-def load_manifest(candidate_manifest: Path | None = None) -> dict[str, Any]:
+def load_manifest(
+    candidate_manifest: Path | None = None,
+    candidate_manifest_sha256: str | None = None,
+) -> dict[str, Any]:
+    require(
+        candidate_manifest is not None
+        or candidate_manifest_sha256 is None,
+        "candidate manifest digest requires --candidate-manifest",
+    )
     if candidate_manifest is None:
         require(MANIFEST.is_file(), f"missing {MANIFEST_NAME}")
         committed = committed_manifest_bytes()
@@ -682,6 +714,19 @@ def load_manifest(candidate_manifest: Path | None = None) -> dict[str, Any]:
             f"missing candidate manifest: {candidate}",
         )
         payload = candidate.read_bytes()
+        if candidate_manifest_sha256 is not None:
+            require(
+                re.fullmatch(r"[0-9a-f]{64}", candidate_manifest_sha256)
+                is not None,
+                "invalid candidate manifest SHA-256",
+            )
+            observed_sha256 = hashlib.sha256(payload).hexdigest()
+            require(
+                observed_sha256 == candidate_manifest_sha256,
+                "candidate manifest SHA-256 changed: "
+                f"expected {candidate_manifest_sha256}, "
+                f"observed {observed_sha256}",
+            )
     manifest = json.loads(payload.decode("utf-8"))
     require(
         manifest.get("manifest_version") == 3,
@@ -1386,6 +1431,96 @@ def pair_key(v1: Any, v2: Any, center: Any, window: Any) -> tuple[str, ...]:
     )
 
 
+def add_variant_pair_grouping(frame: pd.DataFrame) -> dict[str, int]:
+    ordered_pairs = list(zip(frame["_v1"], frame["_v2"], strict=True))
+    unique_ordered_pairs = sorted(set(ordered_pairs))
+    unordered_pairs = [
+        tuple(sorted(pair))
+        for pair in ordered_pairs
+    ]
+    unique_unordered_pairs = sorted(set(unordered_pairs))
+    require(
+        all(first != second for first, second in unique_unordered_pairs),
+        "variant-pair source contains a self-pair",
+    )
+
+    ordered_ids = {
+        pair: "ordered_pair_" + text_sha256("\0".join(pair))[:24]
+        for pair in unique_ordered_pairs
+    }
+    unordered_ids = {
+        pair: "variant_pair_" + text_sha256("\0".join(pair))[:24]
+        for pair in unique_unordered_pairs
+    }
+    require(
+        len(set(ordered_ids.values())) == len(ordered_ids)
+        and len(set(unordered_ids.values())) == len(unordered_ids),
+        "variant-pair grouping ID collision",
+    )
+
+    parent = {
+        variant: variant
+        for pair in unique_unordered_pairs
+        for variant in pair
+    }
+
+    def find(variant: str) -> str:
+        while parent[variant] != variant:
+            parent[variant] = parent[parent[variant]]
+            variant = parent[variant]
+        return variant
+
+    for first, second in unique_unordered_pairs:
+        first_root = find(first)
+        second_root = find(second)
+        if first_root != second_root:
+            parent[max(first_root, second_root)] = min(first_root, second_root)
+
+    component_members: dict[str, list[str]] = defaultdict(list)
+    for variant in sorted(parent):
+        component_members[find(variant)].append(variant)
+    component_ids = {
+        root: "component_"
+        + text_sha256("\0".join(members))[:24]
+        for root, members in component_members.items()
+    }
+    require(
+        len(set(component_ids.values())) == len(component_ids),
+        "variant component ID collision",
+    )
+    variant_components = {
+        variant: component_ids[find(variant)]
+        for variant in parent
+    }
+    frame["ordered_variant_pair_id"] = [
+        ordered_ids[pair] for pair in ordered_pairs
+    ]
+    frame["variant_pair_group_id"] = [
+        unordered_ids[pair] for pair in unordered_pairs
+    ]
+    frame["component_id"] = [
+        variant_components[first] for first, _ in ordered_pairs
+    ]
+    require(
+        all(
+            variant_components[first] == variant_components[second]
+            for first, second in ordered_pairs
+        ),
+        "variant-pair component assignment differs within a pair",
+    )
+    component_pair_counts = defaultdict(int)
+    for pair in unique_unordered_pairs:
+        component_pair_counts[variant_components[pair[0]]] += 1
+    return {
+        "variants": len(parent),
+        "ordered_variant_pairs": len(unique_ordered_pairs),
+        "variant_pair_groups": len(unique_unordered_pairs),
+        "components": len(component_members),
+        "largest_component_variants": max(map(len, component_members.values())),
+        "largest_component_pairs": max(component_pair_counts.values()),
+    }
+
+
 def load_pair_sequences(workbook_path: Path) -> pd.DataFrame:
     workbook = openpyxl.load_workbook(
         workbook_path, read_only=True, data_only=True
@@ -1507,6 +1642,7 @@ def process_variant_pairs(
     frame["_v2"] = frame["v2"].map(normalize_variant)
     frame["_center"] = frame["center_var"].str.strip().str.lower()
     frame["_window"] = frame["window"].str.strip().str.lower()
+    variant_grouping = add_variant_pair_grouping(frame)
     sequences = load_pair_sequences(
         data_root / "source/41586_2026_10121_MOESM9_ESM.xlsx"
     )
@@ -1519,6 +1655,35 @@ def process_variant_pairs(
     )
     require(frame["design_id"].notna().all(), "unmatched pair sequence design")
     frame = frame.drop(columns=["_v1", "_v2", "_center", "_window"])
+    measured_designs = frame.drop_duplicates("design_id")
+    sequence_columns = [
+        "rr_sequence",
+        "ar_sequence",
+        "ra_sequence",
+        "aa_sequence",
+    ]
+    sequence_cycle_counts = measured_designs.groupby(
+        sequence_columns,
+        dropna=False,
+    )["design_id"].nunique()
+    sequence_cycle_groups = measured_designs.groupby(
+        sequence_columns,
+        dropna=False,
+    )["variant_pair_group_id"].nunique()
+    require(
+        int(sequence_cycle_groups.max()) == 1,
+        "identical four-state designs cross biological variant-pair groups",
+    )
+    variant_grouping.update(
+        {
+            "identical_four_state_cycle_groups": int(
+                (sequence_cycle_counts > 1).sum()
+            ),
+            "designs_in_identical_four_state_cycle_groups": int(
+                sequence_cycle_counts[sequence_cycle_counts > 1].sum()
+            ),
+        }
+    )
     interaction_error = (
         frame["int_log2Skew"]
         - frame["altalt_log2Skew"]
@@ -1580,6 +1745,10 @@ def process_variant_pairs(
             "path": str(path.relative_to(output_root)),
             "rows": len(public),
             "unique_designs": int(selected["design_id"].nunique()),
+            "variant_pair_groups": int(
+                selected["variant_pair_group_id"].nunique()
+            ),
+            "variant_components": int(selected["component_id"].nunique()),
             "libraries": sorted(selected["library"].dropna().unique().tolist()),
             "bytes": path.stat().st_size,
             "sha256": sha256(path),
@@ -1595,6 +1764,12 @@ def process_variant_pairs(
                 "path": str(full_path.relative_to(output_root)),
                 "rows": len(selected),
                 "unique_designs": int(selected["design_id"].nunique()),
+                "variant_pair_groups": int(
+                    selected["variant_pair_group_id"].nunique()
+                ),
+                "variant_components": int(
+                    selected["component_id"].nunique()
+                ),
                 "libraries": sorted(
                     selected["library"].dropna().unique().tolist()
                 ),
@@ -1609,6 +1784,7 @@ def process_variant_pairs(
         "rows": len(frame),
         "workbook_designs": 8_904,
         "measured_designs": int(frame["design_id"].nunique()),
+        "variant_grouping": variant_grouping,
         "sequence_geometry": {
             "valid_four_state_cycles": 8_904,
             "orientation_counts": orientation_counts,

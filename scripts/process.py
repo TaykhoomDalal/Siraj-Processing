@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import require_candidate_mode
 from release import build_release
 
 
@@ -41,10 +42,17 @@ def main() -> None:
             "explicit candidate instead of HEAD:manifest.json"
         ),
     )
+    parser.add_argument("--candidate-manifest-sha256")
     args = parser.parse_args()
+    require_candidate_mode(
+        args.candidate_manifest,
+        full=args.full,
+        curated_only=args.curated_only,
+    )
     manifest = build_release(
         full=args.full,
         candidate_manifest=args.candidate_manifest,
+        candidate_manifest_sha256=args.candidate_manifest_sha256,
         remove_full=args.curated_only,
     )
     print(

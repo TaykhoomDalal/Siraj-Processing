@@ -115,13 +115,17 @@ def main() -> None:
             "explicit candidate manifest"
         ),
     )
+    parser.add_argument("--candidate-manifest-sha256")
     parser.add_argument("--timeout-seconds", type=float, default=300.0)
     parser.add_argument("--download-attempts", type=int, default=3)
     args = parser.parse_args()
     require(args.timeout_seconds > 0, "--timeout-seconds must be positive")
     require(args.download_attempts >= 1, "--download-attempts must be >= 1")
     data_root = root / "data"
-    sources = load_manifest(args.candidate_manifest)["sources"]
+    sources = load_manifest(
+        args.candidate_manifest,
+        args.candidate_manifest_sha256,
+    )["sources"]
     assets = sources["assets"]
 
     reuse_paths = {

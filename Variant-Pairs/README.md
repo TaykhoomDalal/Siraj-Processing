@@ -17,6 +17,9 @@ With `--full`, it preserves all 103 released measurement columns and adds:
 
 - `source_index`;
 - stable `design_id`;
+- canonical ordered `ordered_variant_pair_id` and unordered
+  `variant_pair_group_id`;
+- shared-variant graph `component_id`;
 - `sequence_orientation` and `sequence_geometry_valid`;
 - `rr_sequence`, `ar_sequence`, `ra_sequence`, and `aa_sequence`; and
 - each sequence length.
@@ -28,11 +31,11 @@ validated against the declared alleles in one consistent orientation.
 State sequences span 181–200 bases; 994 measured designs have unequal state
 lengths because indel alleles are preserved.
 
-The standard files contain 42 primary measurement, sequence, effect, and
-activity-call columns. Public `sequence` is the `RR` baseline,
+The standard files contain 45 primary measurement, sequence, effect, grouping,
+and activity-call columns. Public `sequence` is the `RR` baseline,
 `interaction_log2_skew` is the published interaction, and `label` is the
 published interaction call. Pass `--full` to the staging command to
-additionally write 115-column `variant-pairs-*-full.parquet` files.
+additionally write 118-column `variant-pairs-*-full.parquet` files.
 `scripts/build_hf_release.py` copies only the standard curated files.
 
 The normalized interaction is
@@ -45,9 +48,18 @@ Curated `any_active` is the OR of the `AR`, `RA`, and `AA` activity calls and
 intentionally excludes `RR`. The full-only `any_active_update` source field
 includes all four states.
 
-`pair_id` represents `(variant1, variant2, center_variant, window)`. Group it
-across cell lines and libraries for machine-learning evaluation; cell-line
-files are access partitions, not train/test splits.
+`pair_id` represents `(variant1, variant2, center_variant, window)` and must
+not be treated as biological pair identity. `ordered_variant_pair_id`
+canonicalizes `(variant1, variant2)`, while `variant_pair_group_id`
+canonicalizes the unordered pair across centers, windows, cell lines, and
+libraries. For strict variant-disjoint train/test evaluation, group by
+`component_id`, the connected component of the graph whose vertices are
+variants and whose edges are unordered assayed pairs. This keeps every reused
+variant together. The 2,522 biological pair groups form 1,832 components over
+4,080 variants; the maximum component sizes are 10 variants and 19 pair edges.
+The 42 repeated exact four-state sequence cycles are confined to their
+biological pair groups. Cell-line files remain access partitions, not
+train/test splits.
 
 The coordinate-like variant IDs and released `distance` support source oligo
 design joins. This repository does not assign them a uniform genome assembly

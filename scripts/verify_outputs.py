@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
 import re
 import sys
 import tempfile
@@ -17,7 +18,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import require, schema_record, sha256
+from common import require, require_candidate_mode, schema_record, sha256
 from release import manifest_view, repository_release_lock
 from siraj_processing import (
     DATA_ROOT,
@@ -291,6 +292,170 @@ def audit_variant_alleles(variant: str) -> tuple[str, str]:
         f"invalid audited variant identifier: {variant}",
     )
     return fields[2], fields[3]
+
+
+def audit_text_id(prefix: str, values: tuple[str, ...]) -> str:
+    digest = hashlib.sha256("\0".join(values).encode("utf-8")).hexdigest()
+    return prefix + digest[:24]
+
+
+def verify_pair_grouping(
+    released_rows: dict[int, tuple[str, ...]],
+    designs: dict[str, tuple[Any, ...]],
+    dataset: dict[str, Any],
+) -> None:
+    source_rows = []
+    with gzip.open(
+        DATA_ROOT / "source/haplos_master_table.txt.gz",
+        "rt",
+        encoding="utf-8",
+        newline="",
+    ) as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        require(
+            {
+                "v1",
+                "v2",
+                "center_var",
+                "window",
+            }
+            <= set(reader.fieldnames or []),
+            "variant-pair source identity columns are missing",
+        )
+        source_rows = list(reader)
+    require(
+        len(source_rows) == dataset["rows"]
+        and set(released_rows) == set(range(len(source_rows))),
+        "variant-pair source row identities differ",
+    )
+
+    normalized_pairs = []
+    unordered_pairs = []
+    for source_index, source in enumerate(source_rows):
+        released = released_rows[source_index]
+        (
+            pair_id,
+            ordered_pair_id,
+            variant_pair_group_id,
+            component_id,
+            variant1,
+            variant2,
+            center_variant,
+            window,
+        ) = released
+        require(
+            (
+                variant1,
+                variant2,
+                center_variant,
+                window,
+            )
+            == (
+                source["v1"],
+                source["v2"],
+                source["center_var"],
+                source["window"],
+            ),
+            f"variant-pair source row changed: {source_index}",
+        )
+        normalized_pair = (
+            str(source["v1"]).strip().replace("chr:", "chr"),
+            str(source["v2"]).strip().replace("chr:", "chr"),
+        )
+        unordered_pair = tuple(sorted(normalized_pair))
+        normalized_pairs.append(normalized_pair)
+        unordered_pairs.append(unordered_pair)
+        design_key = (
+            *normalized_pair,
+            str(source["center_var"]).strip().lower(),
+            str(source["window"]).strip().lower(),
+        )
+        require(
+            pair_id == audit_text_id("design_", design_key)
+            and ordered_pair_id
+            == audit_text_id("ordered_pair_", normalized_pair)
+            and variant_pair_group_id
+            == audit_text_id("variant_pair_", unordered_pair),
+            f"variant-pair canonical identity differs: {source_index}",
+        )
+
+    unique_unordered_pairs = sorted(set(unordered_pairs))
+    parent = {
+        variant: variant
+        for pair in unique_unordered_pairs
+        for variant in pair
+    }
+
+    def find(variant: str) -> str:
+        while parent[variant] != variant:
+            parent[variant] = parent[parent[variant]]
+            variant = parent[variant]
+        return variant
+
+    for first, second in unique_unordered_pairs:
+        first_root = find(first)
+        second_root = find(second)
+        if first_root != second_root:
+            parent[max(first_root, second_root)] = min(first_root, second_root)
+
+    component_members: dict[str, list[str]] = {}
+    for variant in sorted(parent):
+        component_members.setdefault(find(variant), []).append(variant)
+    expected_component_ids = {
+        root: audit_text_id("component_", tuple(members))
+        for root, members in component_members.items()
+    }
+    component_pair_counts = Counter()
+    for pair in unique_unordered_pairs:
+        component_pair_counts[expected_component_ids[find(pair[0])]] += 1
+    for source_index, pair in enumerate(normalized_pairs):
+        expected_component_id = expected_component_ids[find(pair[0])]
+        require(
+            released_rows[source_index][3] == expected_component_id
+            and expected_component_id == expected_component_ids[find(pair[1])],
+            f"variant-pair component identity differs: {source_index}",
+        )
+
+    design_groups = {}
+    for released in released_rows.values():
+        pair_id, _, variant_pair_group_id, component_id, *_ = released
+        record = (variant_pair_group_id, component_id)
+        require(
+            pair_id not in design_groups or design_groups[pair_id] == record,
+            f"variant-pair design grouping differs across rows: {pair_id}",
+        )
+        design_groups[pair_id] = record
+    cycle_designs: dict[tuple[str, ...], set[str]] = {}
+    cycle_groups: dict[tuple[str, ...], set[str]] = {}
+    for pair_id, record in designs.items():
+        cycle = tuple(record[2:6])
+        cycle_designs.setdefault(cycle, set()).add(pair_id)
+        cycle_groups.setdefault(cycle, set()).add(design_groups[pair_id][0])
+    require(
+        all(len(groups) == 1 for groups in cycle_groups.values()),
+        "identical four-state cycles cross variant-pair groups",
+    )
+    duplicated_cycle_sizes = [
+        len(pair_ids)
+        for pair_ids in cycle_designs.values()
+        if len(pair_ids) > 1
+    ]
+    expected_summary = {
+        "variants": len(parent),
+        "ordered_variant_pairs": len(set(normalized_pairs)),
+        "variant_pair_groups": len(unique_unordered_pairs),
+        "components": len(component_members),
+        "largest_component_variants": max(map(len, component_members.values())),
+        "largest_component_pairs": max(component_pair_counts.values()),
+        "identical_four_state_cycle_groups": len(duplicated_cycle_sizes),
+        "designs_in_identical_four_state_cycle_groups": sum(
+            duplicated_cycle_sizes
+        ),
+    }
+    require(
+        dataset.get("variant_grouping") == expected_summary,
+        "independent variant-pair grouping summary differs from manifest",
+    )
 
 
 def audit_replacement(
@@ -841,10 +1006,13 @@ def verify_concrete_dataset(
                 "refalt_is_active",
                 "refalt_log2_skew",
                 "refref_is_active",
+                "source_index",
+                "center_variant",
                 "sequence_geometry_valid",
                 "sequence_orientation",
                 "variant1",
                 "variant2",
+                "window",
             }
         )
     else:
@@ -878,6 +1046,7 @@ def verify_concrete_dataset(
     indel_rows = 0
     mpra_designs: set[tuple[str, str, str, str, str]] = set()
     pair_designs: dict[str, tuple[Any, ...]] = {}
+    pair_source_rows: dict[int, tuple[str, ...]] = {}
     saturation_constructs: dict[str, tuple[Any, ...]] = {}
     saturation_row_counts = Counter()
     sequence_pattern = "^[ACGTN]+$" if name == "mpra" else "^[ACGT]+$"
@@ -885,6 +1054,9 @@ def verify_concrete_dataset(
         path = safe_output_path(record["path"])
         partition_rows = 0
         observed_cell_lines = set()
+        partition_pair_ids = set()
+        partition_variant_pair_groups = set()
+        partition_variant_components = set()
         parquet = pq.ParquetFile(path)
         for batch in parquet.iter_batches(
             columns=sorted(columns),
@@ -961,12 +1133,27 @@ def verify_concrete_dataset(
                     f"MPRA allele sequences unexpectedly match: {partition}",
                 )
             elif name == "variant_pairs":
+                partition_pair_ids.update(
+                    batch.column("pair_id").to_pylist()
+                )
+                partition_variant_pair_groups.update(
+                    batch.column("variant_pair_group_id").to_pylist()
+                )
+                partition_variant_components.update(
+                    batch.column("component_id").to_pylist()
+                )
                 pair_columns = [
                     batch.column(column).to_pylist()
                     for column in (
+                        "source_index",
                         "pair_id",
+                        "ordered_variant_pair_id",
+                        "variant_pair_group_id",
+                        "component_id",
                         "variant1",
                         "variant2",
+                        "center_variant",
+                        "window",
                         "sequence",
                         "altref_sequence",
                         "refalt_sequence",
@@ -976,7 +1163,37 @@ def verify_concrete_dataset(
                     )
                 ]
                 for values in zip(*pair_columns, strict=True):
-                    pair_id, *geometry = values
+                    (
+                        source_index,
+                        pair_id,
+                        ordered_pair_id,
+                        variant_pair_group_id,
+                        component_id,
+                        variant1,
+                        variant2,
+                        center_variant,
+                        window,
+                        *geometry_tail,
+                    ) = values
+                    require(
+                        source_index not in pair_source_rows,
+                        f"duplicate variant-pair source index: {source_index}",
+                    )
+                    pair_source_rows[source_index] = (
+                        pair_id,
+                        ordered_pair_id,
+                        variant_pair_group_id,
+                        component_id,
+                        variant1,
+                        variant2,
+                        center_variant,
+                        window,
+                    )
+                    geometry = (
+                        variant1,
+                        variant2,
+                        *geometry_tail,
+                    )
                     geometry = tuple(geometry)
                     require(
                         pair_id not in pair_designs
@@ -1100,11 +1317,21 @@ def verify_concrete_dataset(
             observed_cell_lines == {partition.upper()},
             f"physical access partition values differ: {name}/{partition}",
         )
+        if name == "variant_pairs":
+            require(
+                len(partition_pair_ids) == record.get("unique_designs")
+                and len(partition_variant_pair_groups)
+                == record.get("variant_pair_groups")
+                and len(partition_variant_components)
+                == record.get("variant_components"),
+                f"variant-pair partition grouping counts differ: {partition}",
+            )
 
     require(rows == dataset["rows"], f"dataset row declaration differs: {name}")
     if name == "mpra":
         verify_mpra_geometry(mpra_designs, dataset)
     elif name == "variant_pairs":
+        verify_pair_grouping(pair_source_rows, pair_designs, dataset)
         verify_pair_geometry(pair_designs, dataset)
     else:
         verify_saturation_geometry(
@@ -1243,7 +1470,8 @@ def reconstruct(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--curated-only",
         action="store_true",
         help="explicitly opt out of verifying manifest-declared full outputs",
@@ -1256,7 +1484,7 @@ def main() -> None:
             "staging and compare exact manifests and hashes"
         ),
     )
-    parser.add_argument(
+    mode.add_argument(
         "--full",
         action="store_true",
         help=argparse.SUPPRESS,
@@ -1269,14 +1497,19 @@ def main() -> None:
             "candidate instead of HEAD:manifest.json"
         ),
     )
+    parser.add_argument("--candidate-manifest-sha256")
     args = parser.parse_args()
-    require(
-        not (args.curated_only and args.full),
-        "--curated-only and deprecated --full are mutually exclusive",
+    require_candidate_mode(
+        args.candidate_manifest,
+        full=args.full,
+        curated_only=args.curated_only,
     )
     with repository_release_lock(recover=True):
         validate_runtime_lock()
-        observed = load_manifest(args.candidate_manifest)
+        observed = load_manifest(
+            args.candidate_manifest,
+            args.candidate_manifest_sha256,
+        )
         include_full = not args.curated_only
         curated_count, full_count = verify_manifest(
             observed,

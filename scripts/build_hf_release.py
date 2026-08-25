@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -263,6 +264,303 @@ def output_release_lock(output_root: Path):
         os.close(descriptor)
 
 
+def prepare_generation_root(
+    output_root: Path,
+    generation_root: Path,
+) -> None:
+    require(
+        generation_root.parent.resolve() == output_root.parent.resolve(),
+        "Hugging Face generation root must share the output parent",
+    )
+    require(
+        not generation_root.is_symlink(),
+        f"generation root must not be a symlink: {generation_root}",
+    )
+    generation_root.mkdir(exist_ok=True)
+    require(
+        generation_root.is_dir() and not generation_root.is_symlink(),
+        f"invalid Hugging Face generation root: {generation_root}",
+    )
+
+
+def managed_sidecar_target(
+    sidecar: Path,
+    generation_root: Path,
+) -> tuple[str, Path]:
+    require(
+        sidecar.is_symlink(),
+        f"unsafe Hugging Face pointer sidecar: {sidecar}",
+    )
+    link = os.readlink(sidecar)
+    return link, managed_link_target(
+        link,
+        sidecar.parent,
+        generation_root,
+        f"Hugging Face pointer sidecar {sidecar}",
+    )
+
+
+def managed_link_target(
+    link: str,
+    link_parent: Path,
+    generation_root: Path,
+    description: str,
+) -> Path:
+    raw_target = Path(link)
+    target = (
+        raw_target
+        if raw_target.is_absolute()
+        else link_parent / raw_target
+    )
+    target = Path(os.path.abspath(target))
+    managed_root = Path(os.path.abspath(generation_root))
+    require(
+        target.parent == managed_root,
+        f"{description} targets outside the managed generation root",
+    )
+    require(
+        target.is_dir() and not target.is_symlink(),
+        f"{description} targets an invalid generation",
+    )
+    return target
+
+
+def publication_journal_path(output_root: Path) -> Path:
+    return output_root.parent / f".{output_root.name}.siraj-hf-journal.json"
+
+
+def write_publication_journal(
+    output_root: Path,
+    previous_link: str | None,
+    staged_link: str,
+) -> None:
+    path = publication_journal_path(output_root)
+    payload = json.dumps(
+        {
+            "previous_link": previous_link,
+            "staged_link": staged_link,
+            "version": 1,
+        },
+        allow_nan=False,
+        sort_keys=True,
+    ).encode("utf-8") + b"\n"
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        written = 0
+        while written < len(payload):
+            count = os.write(descriptor, payload[written:])
+            require(count > 0, f"failed to write publication journal: {path}")
+            written += count
+        os.fsync(descriptor)
+    except BaseException:
+        os.close(descriptor)
+        descriptor = -1
+        path.unlink(missing_ok=True)
+        sync_directory(output_root.parent)
+        raise
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    sync_directory(output_root.parent)
+
+
+def load_publication_journal(
+    output_root: Path,
+    generation_root: Path,
+) -> dict | None:
+    path = publication_journal_path(output_root)
+    if not os.path.lexists(path):
+        return None
+    require(
+        path.is_file() and not path.is_symlink(),
+        f"unsafe Hugging Face publication journal: {path}",
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    require(
+        isinstance(payload, dict)
+        and set(payload) == {"previous_link", "staged_link", "version"}
+        and payload["version"] == 1
+        and (
+            payload["previous_link"] is None
+            or isinstance(payload["previous_link"], str)
+        )
+        and isinstance(payload["staged_link"], str),
+        f"invalid Hugging Face publication journal: {path}",
+    )
+    staged_generation = managed_link_target(
+        payload["staged_link"],
+        output_root.parent,
+        generation_root,
+        "Hugging Face journal staged pointer",
+    )
+    previous_generation = None
+    if payload["previous_link"] is not None:
+        previous_generation = managed_link_target(
+            payload["previous_link"],
+            output_root.parent,
+            generation_root,
+            "Hugging Face journal previous pointer",
+        )
+    return {
+        **payload,
+        "path": path,
+        "previous_generation": previous_generation,
+        "staged_generation": staged_generation,
+    }
+
+
+def clear_publication_journal(output_root: Path) -> None:
+    path = publication_journal_path(output_root)
+    require(
+        path.is_file() and not path.is_symlink(),
+        f"unsafe Hugging Face publication journal: {path}",
+    )
+    path.unlink()
+    sync_directory(output_root.parent)
+
+
+def recover_publication_journal(
+    output_root: Path,
+    generation_root: Path,
+) -> Path | None:
+    journal = load_publication_journal(output_root, generation_root)
+    if journal is None:
+        return None
+    current = referenced_generation(output_root, generation_root)
+    allowed = {journal["staged_generation"].resolve()}
+    if journal["previous_generation"] is not None:
+        allowed.add(journal["previous_generation"].resolve())
+    require(
+        current is None or current[1] in allowed,
+        "journaled Hugging Face publication pointer changed unexpectedly",
+    )
+    if journal["previous_link"] is None:
+        if current is not None:
+            output_root.unlink()
+            sync_directory(output_root.parent)
+    else:
+        rollback = output_root.parent / (
+            f".{output_root.name}.rollback-{uuid.uuid4().hex}"
+        )
+        rollback.symlink_to(journal["previous_link"])
+        sync_directory(output_root.parent)
+        os.replace(rollback, output_root)
+        sync_directory(output_root.parent)
+        restored = referenced_generation(output_root, generation_root)
+        require(
+            restored is not None
+            and restored[0] == journal["previous_link"]
+            and restored[1] == journal["previous_generation"].resolve(),
+            "journaled Hugging Face rollback did not restore its generation",
+        )
+    clear_publication_journal(output_root)
+    return journal["staged_generation"]
+
+
+def recover_output_release_state(
+    output_root: Path,
+    generation_root: Path,
+) -> None:
+    pattern = re.compile(
+        rf"\.{re.escape(output_root.name)}\."
+        r"(pointer|rollback)-[0-9a-f]{32}\Z"
+    )
+    sidecars = []
+    for child in output_root.parent.iterdir():
+        match = pattern.fullmatch(child.name)
+        if match is None:
+            continue
+        link, target = managed_sidecar_target(child, generation_root)
+        sidecars.append(
+            {
+                "kind": match.group(1),
+                "path": child,
+                "link": link,
+                "target": target,
+            }
+        )
+    rollbacks = [
+        record for record in sidecars if record["kind"] == "rollback"
+    ]
+    require(
+        len(rollbacks) <= 1,
+        "multiple Hugging Face rollback sidecars require manual recovery",
+    )
+
+    if rollbacks:
+        rollback = rollbacks[0]
+        rejected = referenced_generation(output_root, generation_root)
+        os.replace(rollback["path"], output_root)
+        sync_directory(output_root.parent)
+        restored = referenced_generation(output_root, generation_root)
+        require(
+            restored is not None
+            and restored[0] == rollback["link"]
+            and restored[1] == rollback["target"].resolve(),
+            "Hugging Face rollback recovery did not restore its generation",
+        )
+        if rejected is not None and rejected[1] != restored[1]:
+            remove_generation_if_unreferenced(
+                output_root,
+                generation_root,
+                rejected[1],
+            )
+
+    stale_pointers = [
+        record for record in sidecars if record["kind"] == "pointer"
+    ]
+    for pointer in stale_pointers:
+        pointer["path"].unlink()
+    if stale_pointers:
+        sync_directory(output_root.parent)
+    for pointer in stale_pointers:
+        remove_generation_if_unreferenced(
+            output_root,
+            generation_root,
+            pointer["target"],
+        )
+
+
+@contextmanager
+def managed_output_release_lock(
+    output_root: Path,
+    generation_root: Path,
+):
+    with output_release_lock(output_root):
+        prepare_generation_root(output_root, generation_root)
+        staged = recover_publication_journal(output_root, generation_root)
+        recover_output_release_state(output_root, generation_root)
+        if staged is not None:
+            remove_generation_if_unreferenced(
+                output_root,
+                generation_root,
+                staged,
+            )
+        referenced_generation(output_root, generation_root)
+        try:
+            yield
+        finally:
+            staged = recover_publication_journal(
+                output_root,
+                generation_root,
+            )
+            recover_output_release_state(output_root, generation_root)
+            if staged is not None:
+                remove_generation_if_unreferenced(
+                    output_root,
+                    generation_root,
+                    staged,
+                )
+            referenced_generation(output_root, generation_root)
+
+
 def referenced_generation(
     output_root: Path,
     generation_root: Path,
@@ -275,12 +573,11 @@ def referenced_generation(
         f"symlink; move the legacy directory aside first: {output_root}",
     )
     link = os.readlink(output_root)
-    generation = (output_root.parent / link).resolve()
-    require(
-        generation.is_relative_to(generation_root.resolve())
-        and generation.is_dir(),
-        f"existing Hugging Face pointer is unmanaged or dangling: "
-        f"{output_root}",
+    generation = managed_link_target(
+        link,
+        output_root.parent,
+        generation_root,
+        f"existing Hugging Face pointer {output_root}",
     )
     return link, generation
 
@@ -337,10 +634,16 @@ def _publish_generation_locked(
     previous = referenced_generation(output_root, generation_root)
     previous_link = previous[0] if previous is not None else None
     previous_generation = previous[1] if previous is not None else None
+    staged_link = os.path.relpath(generation, start=output_root.parent)
+    write_publication_journal(
+        output_root,
+        previous_link,
+        staged_link,
+    )
     pointer = output_root.parent / (
         f".{output_root.name}.pointer-{uuid.uuid4().hex}"
     )
-    pointer.symlink_to(os.path.relpath(generation, start=output_root.parent))
+    pointer.symlink_to(staged_link)
     try:
         os.replace(pointer, output_root)
         sync_directory(output_root.parent)
@@ -357,8 +660,10 @@ def _publish_generation_locked(
                     f".{output_root.name}.rollback-{uuid.uuid4().hex}"
                 )
                 rollback.symlink_to(previous_link)
+                sync_directory(output_root.parent)
                 os.replace(rollback, output_root)
             sync_directory(output_root.parent)
+            clear_publication_journal(output_root)
         finally:
             remove_generation_if_unreferenced(
                 output_root,
@@ -371,6 +676,7 @@ def _publish_generation_locked(
         current is not None and current[1] == generation.resolve(),
         "published Hugging Face pointer changed during validation",
     )
+    clear_publication_journal(output_root)
     if previous_generation is not None and previous_generation != generation:
         remove_generation_if_unreferenced(
             output_root,
@@ -386,7 +692,7 @@ def publish_generation(
     generation: Path,
     validate,
 ) -> None:
-    with output_release_lock(output_root):
+    with managed_output_release_lock(output_root, generation_root):
         _publish_generation_locked(
             output_root,
             generation_root,
@@ -423,7 +729,10 @@ def build_releases(
             set(card_templates) == set(RELEASES),
             "explicit card template set differs from release set",
         )
-    with output_release_lock(output_root):
+    generation_root = output_root.parent / (
+        f".{output_root.name}.siraj-hf-generations"
+    )
+    with managed_output_release_lock(output_root, generation_root):
         _build_releases_locked(
             root,
             output_root,

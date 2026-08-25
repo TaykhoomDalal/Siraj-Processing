@@ -15,6 +15,19 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+def require_candidate_mode(
+    candidate_manifest: Path | None,
+    *,
+    full: bool,
+    curated_only: bool,
+) -> None:
+    require(
+        candidate_manifest is None or full != curated_only,
+        "--candidate-manifest requires exactly one of --full or "
+        "--curated-only",
+    )
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:

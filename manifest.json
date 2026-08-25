@@ -143,6 +143,18 @@
         {
           "column": "pair_id",
           "unit": "design (variant1, variant2, center_variant, window); keep together across cell lines and libraries"
+        },
+        {
+          "column": "ordered_variant_pair_id",
+          "unit": "ordered biological pair (variant1, variant2), independent of center, window, cell line, and library"
+        },
+        {
+          "column": "variant_pair_group_id",
+          "unit": "canonical unordered biological pair {variant1, variant2}; minimum pair-held-out evaluation group"
+        },
+        {
+          "column": "component_id",
+          "unit": "connected component of the unordered variant graph; strict variant-disjoint evaluation group"
         }
       ],
       "sequence_columns": [
@@ -1449,6 +1461,18 @@
               "type": "large_string"
             },
             {
+              "name": "ordered_variant_pair_id",
+              "type": "large_string"
+            },
+            {
+              "name": "variant_pair_group_id",
+              "type": "large_string"
+            },
+            {
+              "name": "component_id",
+              "type": "large_string"
+            },
+            {
               "name": "sequence",
               "type": "large_string"
             },
@@ -2027,6 +2051,18 @@
               "type": "double"
             },
             {
+              "name": "ordered_variant_pair_id",
+              "type": "large_string"
+            },
+            {
+              "name": "variant_pair_group_id",
+              "type": "large_string"
+            },
+            {
+              "name": "component_id",
+              "type": "large_string"
+            },
+            {
               "name": "design_id",
               "type": "large_string"
             },
@@ -2075,7 +2111,7 @@
         "description": "Curated four-state variant-pair measurements joined to official Nature Supplementary Table 18 oligo sequences.",
         "full_partitions": {
           "a549": {
-            "bytes": 1350789,
+            "bytes": 1381545,
             "libraries": [
               "OL27",
               "OL28",
@@ -2087,21 +2123,25 @@
             ],
             "path": "Variant-Pairs/variant-pairs-a549-full.parquet",
             "rows": 2659,
-            "sha256": "84a8f227f9dc39f44fedf75087666901d8cc7d8ac9e9e758e02703613f1a0cd0",
-            "unique_designs": 2297
+            "sha256": "b0cd0d83eb899d149b124e9b75eeb17544e733f31aab1a55e81c1565b3080a6d",
+            "unique_designs": 2297,
+            "variant_components": 482,
+            "variant_pair_groups": 604
           },
           "hct116": {
-            "bytes": 3186174,
+            "bytes": 3273757,
             "libraries": [
               "OL42"
             ],
             "path": "Variant-Pairs/variant-pairs-hct116-full.parquet",
             "rows": 5774,
-            "sha256": "720d4cc9a08b884440e15a3ab39c50c1cc954127c09c6d696ffb203f590f3000",
-            "unique_designs": 5774
+            "sha256": "eb82cfa086dc932705cade838f13a38c7bfd29b39bbdfdce9e748933b78be266",
+            "unique_designs": 5774,
+            "variant_components": 1370,
+            "variant_pair_groups": 1928
           },
           "hepg2": {
-            "bytes": 4588559,
+            "bytes": 4706650,
             "libraries": [
               "OL27",
               "OL28",
@@ -2114,11 +2154,13 @@
             ],
             "path": "Variant-Pairs/variant-pairs-hepg2-full.parquet",
             "rows": 8433,
-            "sha256": "f629d352087731dfa42ebc7a904dd38e8382c531061263bb039a00f04b0bbfc7",
-            "unique_designs": 8002
+            "sha256": "4d037cf1aacd88ec0062819c80107b62cb9fc5e36509d8b54727c1b7be3a8910",
+            "unique_designs": 8002,
+            "variant_components": 1827,
+            "variant_pair_groups": 2505
           },
           "k562": {
-            "bytes": 4651675,
+            "bytes": 4770203,
             "libraries": [
               "OL27",
               "OL28",
@@ -2131,11 +2173,13 @@
             ],
             "path": "Variant-Pairs/variant-pairs-k562-full.parquet",
             "rows": 8523,
-            "sha256": "4f0e714dc7df853d8d92eb484a5ed9ba21d1184ec8d788b8ceaf5656d5d7383b",
-            "unique_designs": 8090
+            "sha256": "8a3a48120aea0855ff2f1ccc6a1f6a976c3f4b349063dd40ae0723e9a4b82bc7",
+            "unique_designs": 8090,
+            "variant_components": 1831,
+            "variant_pair_groups": 2520
           },
           "sknsh": {
-            "bytes": 4575699,
+            "bytes": 4693829,
             "libraries": [
               "OL27",
               "OL28",
@@ -2148,8 +2192,10 @@
             ],
             "path": "Variant-Pairs/variant-pairs-sknsh-full.parquet",
             "rows": 8431,
-            "sha256": "a294954532f8aec671d454a597f9fccb48ef5435cebf7da3a1addc12de612321",
-            "unique_designs": 8000
+            "sha256": "ca412c72da89fa44b63546b6cdac14a7c0fc3c5ff48f893d198e4fba1360dd5b",
+            "unique_designs": 8000,
+            "variant_components": 1827,
+            "variant_pair_groups": 2505
           }
         },
         "measured_designs": 8144,
@@ -2162,7 +2208,7 @@
         },
         "partitions": {
           "a549": {
-            "bytes": 712041,
+            "bytes": 742797,
             "libraries": [
               "OL27",
               "OL28",
@@ -2174,21 +2220,25 @@
             ],
             "path": "Variant-Pairs/variant-pairs-a549.parquet",
             "rows": 2659,
-            "sha256": "16007e6faa564476dd2e8b203f68bfc4afa6d6ff562fe29967dd619abceeb19a",
-            "unique_designs": 2297
+            "sha256": "fe98413773b3c939bd2c608e7fe967cd889f12fcebc9c17b2c9ec79170c3ae68",
+            "unique_designs": 2297,
+            "variant_components": 482,
+            "variant_pair_groups": 604
           },
           "hct116": {
-            "bytes": 1666207,
+            "bytes": 1753790,
             "libraries": [
               "OL42"
             ],
             "path": "Variant-Pairs/variant-pairs-hct116.parquet",
             "rows": 5774,
-            "sha256": "dbf03e53f369e0c788097e4b35dfc0766ced4e8175b83a1467c6b47963288c5a",
-            "unique_designs": 5774
+            "sha256": "14b24765435b486760ac43651813fc0910c40233087960dc74d3819727f4887c",
+            "unique_designs": 5774,
+            "variant_components": 1370,
+            "variant_pair_groups": 1928
           },
           "hepg2": {
-            "bytes": 2395317,
+            "bytes": 2513407,
             "libraries": [
               "OL27",
               "OL28",
@@ -2201,11 +2251,13 @@
             ],
             "path": "Variant-Pairs/variant-pairs-hepg2.parquet",
             "rows": 8433,
-            "sha256": "794b2d6ab7659c0705791d11ced1935fd77b732891641cd8bc2969ee386c2163",
-            "unique_designs": 8002
+            "sha256": "62428c6aaba7bb5bfe1796bda246b43a698d446b2a405d52bdb7578de3da004c",
+            "unique_designs": 8002,
+            "variant_components": 1827,
+            "variant_pair_groups": 2505
           },
           "k562": {
-            "bytes": 2422794,
+            "bytes": 2541321,
             "libraries": [
               "OL27",
               "OL28",
@@ -2218,11 +2270,13 @@
             ],
             "path": "Variant-Pairs/variant-pairs-k562.parquet",
             "rows": 8523,
-            "sha256": "d9ab55406c9701d4f6e9259f121208dc108a7f811f86a184feee599f7c6381eb",
-            "unique_designs": 8090
+            "sha256": "dff01b7a49412099ff1b57e117f17859e1a008f50be24a241ef31c1acf0acdea",
+            "unique_designs": 8090,
+            "variant_components": 1831,
+            "variant_pair_groups": 2520
           },
           "sknsh": {
-            "bytes": 2395219,
+            "bytes": 2513348,
             "libraries": [
               "OL27",
               "OL28",
@@ -2235,8 +2289,10 @@
             ],
             "path": "Variant-Pairs/variant-pairs-sknsh.parquet",
             "rows": 8431,
-            "sha256": "8047d2eb644048d11eb8603641d6e51cd77141468a324d8a69c526755c93b451",
-            "unique_designs": 8000
+            "sha256": "743841d17237e1fca547adbbb680a1a0962927233fb42086aca01d4fd481e37b",
+            "unique_designs": 8000,
+            "variant_components": 1827,
+            "variant_pair_groups": 2505
           }
         },
         "rows": 33820,
@@ -2245,6 +2301,16 @@
             "direct": 8904
           },
           "valid_four_state_cycles": 8904
+        },
+        "variant_grouping": {
+          "components": 1832,
+          "designs_in_identical_four_state_cycle_groups": 84,
+          "identical_four_state_cycle_groups": 42,
+          "largest_component_pairs": 19,
+          "largest_component_variants": 10,
+          "ordered_variant_pairs": 2522,
+          "variant_pair_groups": 2522,
+          "variants": 4080
         },
         "workbook_designs": 8904
       }
@@ -2307,20 +2373,20 @@
         "entrypoint": "scripts/process.py",
         "files": {
           "scripts/common.py": {
-            "bytes": 1634,
-            "sha256": "76b8d6ea3e6f0273f7fa1a43e0c99726c8edca2d2b276ad7afa964c154bf730f"
+            "bytes": 1930,
+            "sha256": "ce0c48feb41ce718e80177f50b291e4404641d817fca10b75e822ac2db96f285"
           },
           "scripts/process.py": {
-            "bytes": 1471,
-            "sha256": "ac0ba99c630204e9c3784e79502ba3a6a63c930e7a5a787bfe9f19417e010283"
+            "bytes": 1765,
+            "sha256": "82fe35c73b6be58b91265a98ba89cce5c13d1a6497498bba6ecc3e523b7d8920"
           },
           "scripts/release.py": {
-            "bytes": 17899,
-            "sha256": "844d61b6c422e75051c2dee0b456f2ce6f6ce42bcbb8a13f791301a0dc6ad5da"
+            "bytes": 18256,
+            "sha256": "3042bb83bf483ef4c97c8b5f8f54b588b0f583212c1e19708ba933cf6fc76881"
           },
           "scripts/siraj_processing.py": {
-            "bytes": 62725,
-            "sha256": "1568cb949a1c814114714561badb6b470c3bfdcf38ea3cd4110e10914fa8b3a0"
+            "bytes": 68944,
+            "sha256": "665ae87094f359343602b73ab6028f6b73913a6ce78d46d2ec906de99f0b9705"
           }
         }
       }

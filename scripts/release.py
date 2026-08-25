@@ -12,7 +12,13 @@ from typing import Any, Callable
 
 import pyarrow.parquet as pq
 
-from common import require, schema_record, sha256, write_json
+from common import (
+    require,
+    require_candidate_mode,
+    schema_record,
+    sha256,
+    write_json,
+)
 from siraj_processing import (
     ROOT,
     build_all,
@@ -482,10 +488,14 @@ def stage_assay(
     data_root: Path,
     full: bool,
     candidate_manifest: Path | None,
+    candidate_manifest_sha256: str | None,
     processor: Callable[[Path, Path, bool], dict[str, Any]],
 ) -> dict[str, Any]:
     validate_runtime_lock()
-    manifest = load_manifest(candidate_manifest)
+    manifest = load_manifest(
+        candidate_manifest,
+        candidate_manifest_sha256,
+    )
     requested = output_root.expanduser().absolute()
     require(
         requested.resolve(strict=False) != ROOT.resolve(),
@@ -544,15 +554,24 @@ def build_release(
     *,
     full: bool,
     candidate_manifest: Path | None = None,
+    candidate_manifest_sha256: str | None = None,
     remove_full: bool = False,
 ) -> dict[str, Any]:
     require(
         not (full and remove_full),
         "a full release cannot remove full outputs",
     )
+    require_candidate_mode(
+        candidate_manifest,
+        full=full,
+        curated_only=remove_full,
+    )
     recover_release_transaction()
     validate_runtime_lock()
-    expected = load_manifest(candidate_manifest)
+    expected = load_manifest(
+        candidate_manifest,
+        candidate_manifest_sha256,
+    )
     with tempfile.TemporaryDirectory(
         prefix=".siraj-processing-staging-",
         dir=ROOT,
