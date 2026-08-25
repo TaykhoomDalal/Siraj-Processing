@@ -2,23 +2,28 @@
 from __future__ import annotations
 
 import argparse
-import json
+import csv
+import gzip
+import re
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import openpyxl
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import require, schema_record, sha256
-from release import manifest_view
+from release import manifest_view, repository_release_lock
 from siraj_processing import (
-    MANIFEST_NAME,
+    DATA_ROOT,
     ROOT,
     build_all,
+    load_manifest,
     processing_identity,
     validate_runtime_lock,
     validate_sources,
@@ -276,6 +281,529 @@ def batch_array(batch, name: str, dtype=None) -> np.ndarray:
     return np.asarray(values, dtype=dtype)
 
 
+def audit_variant_alleles(variant: str) -> tuple[str, str]:
+    fields = str(variant).strip().replace("chr:", "chr").split(":")
+    require(
+        len(fields) == 4
+        and fields[2]
+        and fields[3]
+        and set(fields[2] + fields[3]) <= set("ACGT"),
+        f"invalid audited variant identifier: {variant}",
+    )
+    return fields[2], fields[3]
+
+
+def audit_replacement(
+    source: str,
+    target: str,
+    reference: str,
+    alternate: str,
+) -> bool:
+    if len(target) != len(source) - len(reference) + len(alternate):
+        return False
+    start = 0
+    while True:
+        offset = source.find(reference, start)
+        if offset < 0:
+            return False
+        if (
+            source[:offset]
+            + alternate
+            + source[offset + len(reference) :]
+            == target
+        ):
+            return True
+        start = offset + 1
+
+
+def audit_reverse_complement(sequence: str) -> str:
+    return sequence.translate(str.maketrans("ACGT", "TGCA"))[::-1]
+
+
+def audit_orientations(
+    source: str,
+    target: str,
+    reference: str,
+    alternate: str,
+) -> set[str]:
+    orientations = set()
+    if audit_replacement(source, target, reference, alternate):
+        orientations.add("direct")
+    if audit_replacement(
+        source,
+        target,
+        audit_reverse_complement(reference),
+        audit_reverse_complement(alternate),
+    ):
+        orientations.add("reverse_complement")
+    return orientations
+
+
+def verify_mpra_geometry(
+    designs: set[tuple[str, str, str, str, str]],
+    dataset: dict[str, Any],
+) -> None:
+    variants: dict[str, tuple[str, str, str, str]] = {}
+    padded = set()
+    for variant, reference, alternate, sequence, alt_sequence in designs:
+        parsed_reference, parsed_alternate = audit_variant_alleles(variant)
+        require(
+            (reference, alternate) == (parsed_reference, parsed_alternate),
+            f"MPRA variant and ref/alt fields disagree: {variant}",
+        )
+        require(
+            audit_replacement(
+                sequence,
+                alt_sequence,
+                reference,
+                alternate,
+            ),
+            f"MPRA alleles are not an exact declared replacement: {variant}",
+        )
+        record = (reference, alternate, sequence, alt_sequence)
+        require(
+            variant not in variants or variants[variant] == record,
+            f"MPRA variant maps to inconsistent allele sequences: {variant}",
+        )
+        variants[variant] = record
+        if "N" in sequence or "N" in alt_sequence:
+            padded.add(variant)
+    workbook = openpyxl.load_workbook(
+        DATA_ROOT / "source/41586_2026_10121_MOESM4_ESM.xlsx",
+        read_only=True,
+        data_only=True,
+    )
+    sheet_name = "S2.Variant Oligo Seqs"
+    require(sheet_name in workbook.sheetnames, "MPRA oligo worksheet is missing")
+    sheet = workbook[sheet_name]
+    header = [
+        cell.value for cell in next(sheet.iter_rows(min_row=2, max_row=2))
+    ]
+    require(
+        header == ["Variant", "Allele 1 Oligo", "Allele 2 Oligo"],
+        "MPRA oligo worksheet header changed",
+    )
+    source_variants = set()
+    source_padded = 0
+    for values in sheet.iter_rows(min_row=3, values_only=True):
+        if all(value is None for value in values):
+            continue
+        require(
+            len(values) == 3 and all(value is not None for value in values),
+            "incomplete MPRA oligo worksheet row",
+        )
+        variant = str(values[0]).strip()
+        sequence = str(values[1]).strip().upper()
+        alt_sequence = str(values[2]).strip().upper()
+        reference, alternate = audit_variant_alleles(variant)
+        require(
+            variant not in source_variants
+            and set(sequence + alt_sequence) <= set("ACGTN")
+            and audit_replacement(
+                sequence,
+                alt_sequence,
+                reference,
+                alternate,
+            ),
+            f"invalid independent MPRA source geometry: {variant}",
+        )
+        source_variants.add(variant)
+        source_padded += int("N" in sequence or "N" in alt_sequence)
+        if variant in variants:
+            require(
+                variants[variant]
+                == (reference, alternate, sequence, alt_sequence),
+                f"released MPRA geometry differs from source: {variant}",
+            )
+    geometry = dataset["sequence_geometry"]
+    require(
+        len(variants) == dataset.get("unique_variants")
+        and variants.keys() <= source_variants
+        and len(source_variants)
+        == geometry.get("valid_exact_allele_replacements")
+        and source_padded
+        == geometry.get("official_variants_with_n_padding")
+        and len(padded) <= source_padded,
+        "independently reconstructed MPRA geometry differs from manifest",
+    )
+
+
+def verify_pair_geometry(
+    designs: dict[str, tuple[Any, ...]],
+    dataset: dict[str, Any],
+) -> None:
+    released_records = set()
+    for pair_id, record in designs.items():
+        (
+            variant1,
+            variant2,
+            sequence,
+            altref_sequence,
+            refalt_sequence,
+            altalt_sequence,
+            declared_orientation,
+            declared_valid,
+        ) = record
+        variant1_reference, variant1_alternate = audit_variant_alleles(
+            variant1
+        )
+        variant2_reference, variant2_alternate = audit_variant_alleles(
+            variant2
+        )
+        transitions = (
+            audit_orientations(
+                sequence,
+                altref_sequence,
+                variant1_reference,
+                variant1_alternate,
+            ),
+            audit_orientations(
+                sequence,
+                refalt_sequence,
+                variant2_reference,
+                variant2_alternate,
+            ),
+            audit_orientations(
+                altref_sequence,
+                altalt_sequence,
+                variant2_reference,
+                variant2_alternate,
+            ),
+            audit_orientations(
+                refalt_sequence,
+                altalt_sequence,
+                variant1_reference,
+                variant1_alternate,
+            ),
+        )
+        common = set.intersection(*transitions)
+        require(
+            len(common) == 1,
+            f"variant-pair four-state geometry is unresolved: {pair_id}",
+        )
+        orientation = next(iter(common))
+        require(
+            declared_valid is True and declared_orientation == orientation,
+            f"variant-pair generated geometry fields disagree: {pair_id}",
+        )
+        released_records.add(
+            (
+                str(variant1).strip().replace("chr:", "chr"),
+                str(variant2).strip().replace("chr:", "chr"),
+                sequence,
+                altref_sequence,
+                refalt_sequence,
+                altalt_sequence,
+                orientation,
+            )
+        )
+    workbook = openpyxl.load_workbook(
+        DATA_ROOT / "source/41586_2026_10121_MOESM9_ESM.xlsx",
+        read_only=True,
+        data_only=True,
+    )
+    sheet_name = "S18.Variant Pair Oligos"
+    require(sheet_name in workbook.sheetnames, "pair worksheet is missing")
+    sheet = workbook[sheet_name]
+    header = [
+        cell.value for cell in next(sheet.iter_rows(min_row=2, max_row=2))
+    ]
+    require(
+        header
+        == [
+            "Variant 1",
+            "Variant 2",
+            "Distance",
+            "Center Variant",
+            "Window",
+            "Diplotype",
+            "Oligo",
+        ],
+        "pair worksheet header changed",
+    )
+    source_designs: dict[tuple[str, ...], dict[str, str]] = {}
+    source_rows = 0
+    for values in sheet.iter_rows(min_row=3, values_only=True):
+        if all(value is None for value in values):
+            continue
+        require(
+            len(values) == 7 and all(value is not None for value in values),
+            "incomplete pair workbook row",
+        )
+        key = (
+            str(values[0]).strip().replace("chr:", "chr"),
+            str(values[1]).strip().replace("chr:", "chr"),
+            str(values[3]).strip().lower(),
+            str(values[4]).strip().lower(),
+        )
+        state = str(values[5]).strip().upper()
+        sequence = str(values[6]).strip().upper()
+        require(
+            state in {"RR", "AR", "RA", "AA"}
+            and sequence
+            and set(sequence) <= set("ACGT"),
+            "invalid independent pair workbook row",
+        )
+        states = source_designs.setdefault(key, {})
+        require(state not in states, f"duplicate pair state: {key}/{state}")
+        states[state] = sequence
+        source_rows += 1
+    source_records = set()
+    source_orientation_counts = Counter()
+    for key, states in source_designs.items():
+        require(set(states) == {"RR", "AR", "RA", "AA"}, "incomplete pair design")
+        variant1_reference, variant1_alternate = audit_variant_alleles(key[0])
+        variant2_reference, variant2_alternate = audit_variant_alleles(key[1])
+        transitions = (
+            audit_orientations(
+                states["RR"],
+                states["AR"],
+                variant1_reference,
+                variant1_alternate,
+            ),
+            audit_orientations(
+                states["RR"],
+                states["RA"],
+                variant2_reference,
+                variant2_alternate,
+            ),
+            audit_orientations(
+                states["AR"],
+                states["AA"],
+                variant2_reference,
+                variant2_alternate,
+            ),
+            audit_orientations(
+                states["RA"],
+                states["AA"],
+                variant1_reference,
+                variant1_alternate,
+            ),
+        )
+        common = set.intersection(*transitions)
+        require(
+            len(common) == 1,
+            f"independent pair source geometry is unresolved: {key}",
+        )
+        orientation = next(iter(common))
+        source_orientation_counts[orientation] += 1
+        source_records.add(
+            (
+                key[0],
+                key[1],
+                states["RR"],
+                states["AR"],
+                states["RA"],
+                states["AA"],
+                orientation,
+            )
+        )
+    geometry = dataset["sequence_geometry"]
+    require(
+        source_rows == 35_616
+        and len(designs) == dataset.get("measured_designs")
+        and released_records <= source_records
+        and len(source_designs) == geometry.get("valid_four_state_cycles")
+        and dict(sorted(source_orientation_counts.items()))
+        == geometry.get("orientation_counts"),
+        "independently reconstructed variant-pair geometry differs "
+        "from manifest",
+    )
+
+
+def verify_saturation_geometry(
+    constructs: dict[str, tuple[Any, ...]],
+    dataset: dict[str, Any],
+    row_counts: Counter,
+) -> None:
+    baselines = {}
+    for pair_id, record in constructs.items():
+        (
+            background_id,
+            sequence,
+            mutation_position,
+            mutation_base,
+            mutation_code,
+            declared_valid,
+        ) = record
+        require(
+            declared_valid is True,
+            f"saturation generated geometry flag is false: {pair_id}",
+        )
+        if mutation_code != "m0":
+            continue
+        require(
+            background_id not in baselines,
+            f"duplicate saturation m0 baseline: {background_id}",
+        )
+        baselines[background_id] = sequence
+        require(
+            1 <= mutation_position <= len(sequence)
+            and isinstance(mutation_base, str)
+            and mutation_base,
+            f"invalid focal metadata on saturation m0 baseline: {pair_id}",
+        )
+    require(
+        set(record[0] for record in constructs.values()) == set(baselines),
+        "saturation background lacks exactly one m0 baseline",
+    )
+    mutation_pattern = re.compile(r"m([ACGT])([1-9][0-9]*)([ACGT])")
+    for pair_id, record in constructs.items():
+        (
+            background_id,
+            sequence,
+            mutation_position,
+            mutation_base,
+            mutation_code,
+            _,
+        ) = record
+        if mutation_code == "m0":
+            continue
+        match = mutation_pattern.fullmatch(mutation_code)
+        require(
+            match is not None,
+            f"invalid saturation mutation code: {pair_id}/{mutation_code}",
+        )
+        reference, code_position, alternate = match.groups()
+        code_position = int(code_position)
+        baseline = baselines[background_id]
+        require(
+            mutation_position == code_position
+            and mutation_base == alternate
+            and reference != alternate
+            and len(sequence) == len(baseline),
+            f"saturation mutation code/position/base disagree: {pair_id}",
+        )
+        differences = [
+            index
+            for index, (baseline_base, mutated_base) in enumerate(
+                zip(baseline, sequence),
+                start=1,
+            )
+            if baseline_base != mutated_base
+        ]
+        require(
+            differences == [code_position]
+            and baseline[code_position - 1] == reference
+            and sequence[code_position - 1] == alternate,
+            f"saturation sequence change disagrees with code: {pair_id}",
+        )
+    source_records = {}
+    source_path = DATA_ROOT / "source/satmut_sequences.txt.gz"
+    with gzip.open(source_path, "rt", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        require(
+            reader.fieldnames
+            == ["sequence", "mut_pos", "mut_base", "final_id", "final_lsid"],
+            "saturation sequence source header changed",
+        )
+        for row in reader:
+            final_id = (
+                row["final_id"]
+                .replace("4763691", "4763491")
+                .replace("ALT", "Alt")
+                .replace("6:41924998:C:G:A:wC", "6:41924998:C:G:A:wX")
+                .replace("6:41924998:C:G:R:wC", "6:41924998:C:G:R:wX")
+            )
+            background_id, mutation_code = final_id.rsplit(":", 1)
+            source_record = (
+                background_id,
+                row["sequence"],
+                row["mut_pos"],
+                row["mut_base"],
+                mutation_code,
+            )
+            require(
+                final_id not in source_records
+                or source_records[final_id] == source_record,
+                f"inconsistent duplicate saturation source ID: {final_id}",
+            )
+            source_records[final_id] = source_record
+    source_baselines = {}
+    for final_id, source_record in source_records.items():
+        background_id, sequence, position, mutation_base, mutation_code = (
+            source_record
+        )
+        require(sequence and set(sequence) <= set("ACGT"), "invalid source sequence")
+        if mutation_code == "m0":
+            require(
+                position in {"", "NA"} and mutation_base in {"", "NA"},
+                f"saturation source m0 carries edit metadata: {final_id}",
+            )
+            require(
+                background_id not in source_baselines,
+                f"duplicate saturation source baseline: {background_id}",
+            )
+            source_baselines[background_id] = sequence
+    require(
+        {record[0] for record in source_records.values()}
+        == set(source_baselines),
+        "saturation source background lacks one m0 baseline",
+    )
+    for final_id, source_record in source_records.items():
+        background_id, sequence, position, mutation_base, mutation_code = (
+            source_record
+        )
+        if mutation_code == "m0":
+            continue
+        match = mutation_pattern.fullmatch(mutation_code)
+        require(
+            match is not None,
+            f"invalid saturation source mutation code: {final_id}",
+        )
+        reference, code_position, alternate = match.groups()
+        code_position = int(code_position)
+        baseline = source_baselines[background_id]
+        differences = [
+            index
+            for index, (baseline_base, mutated_base) in enumerate(
+                zip(baseline, sequence),
+                start=1,
+            )
+            if baseline_base != mutated_base
+        ]
+        require(
+            int(position) == code_position
+            and mutation_base == alternate
+            and reference != alternate
+            and len(sequence) == len(baseline)
+            and differences == [code_position]
+            and baseline[code_position - 1] == reference
+            and sequence[code_position - 1] == alternate,
+            f"saturation source edit geometry disagrees: {final_id}",
+        )
+    for pair_id, record in constructs.items():
+        require(
+            pair_id in source_records,
+            f"released saturation construct is absent from source: {pair_id}",
+        )
+        source_record = source_records[pair_id]
+        require(
+            record[0] == source_record[0]
+            and record[1] == source_record[1]
+            and record[4] == source_record[4]
+            and (
+                record[4] == "m0"
+                or (
+                    record[2] == int(source_record[2])
+                    and record[3] == source_record[3]
+                )
+            ),
+            f"released saturation geometry differs from source: {pair_id}",
+        )
+    geometry = dataset["sequence_geometry"]
+    require(
+        row_counts["nonbaseline"] == geometry.get("nonbaseline_rows_checked")
+        and row_counts["nonbaseline_matching"]
+        == geometry.get("nonbaseline_rows_matching_mutation")
+        and row_counts["baseline"] == geometry.get("baseline_rows")
+        and row_counts["baseline_metadata_mismatch"]
+        == geometry.get("baseline_rows_where_mut_base_is_metadata_not_sequence"),
+        "independently reconstructed saturation row geometry differs "
+        "from manifest",
+    )
+
+
 def verify_concrete_dataset(
     name: str,
     dataset: dict[str, Any],
@@ -295,7 +823,10 @@ def verify_concrete_dataset(
                 "alt_activity",
                 "log2_skew",
                 "log2_skew_log_padj",
+                "ref",
                 "ref_activity",
+                "alt",
+                "variant",
             }
         )
     elif name == "variant_pairs":
@@ -312,6 +843,8 @@ def verify_concrete_dataset(
                 "refref_is_active",
                 "sequence_geometry_valid",
                 "sequence_orientation",
+                "variant1",
+                "variant2",
             }
         )
     else:
@@ -321,6 +854,9 @@ def verify_concrete_dataset(
                 "baseline_activity",
                 "is_indel",
                 "log2_skew",
+                "mutation_base",
+                "mutation_code",
+                "mutation_position",
                 "sequence_geometry_valid",
             }
         )
@@ -340,6 +876,10 @@ def verify_concrete_dataset(
     positive_infinities = 0
     rr_only_active_rows = 0
     indel_rows = 0
+    mpra_designs: set[tuple[str, str, str, str, str]] = set()
+    pair_designs: dict[str, tuple[Any, ...]] = {}
+    saturation_constructs: dict[str, tuple[Any, ...]] = {}
+    saturation_row_counts = Counter()
     sequence_pattern = "^[ACGTN]+$" if name == "mpra" else "^[ACGT]+$"
     for partition, record in dataset["partitions"].items():
         path = safe_output_path(record["path"])
@@ -380,6 +920,16 @@ def verify_concrete_dataset(
             observed_cell_lines.update(pc.unique(cell_values).to_pylist())
 
             if name == "mpra":
+                mpra_designs.update(
+                    zip(
+                        batch.column("variant").to_pylist(),
+                        batch.column("ref").to_pylist(),
+                        batch.column("alt").to_pylist(),
+                        batch.column("sequence").to_pylist(),
+                        batch.column("alt_sequence").to_pylist(),
+                        strict=True,
+                    )
+                )
                 difference = (
                     batch_array(batch, "alt_activity", float)
                     - batch_array(batch, "ref_activity", float)
@@ -411,6 +961,29 @@ def verify_concrete_dataset(
                     f"MPRA allele sequences unexpectedly match: {partition}",
                 )
             elif name == "variant_pairs":
+                pair_columns = [
+                    batch.column(column).to_pylist()
+                    for column in (
+                        "pair_id",
+                        "variant1",
+                        "variant2",
+                        "sequence",
+                        "altref_sequence",
+                        "refalt_sequence",
+                        "altalt_sequence",
+                        "sequence_orientation",
+                        "sequence_geometry_valid",
+                    )
+                ]
+                for values in zip(*pair_columns, strict=True):
+                    pair_id, *geometry = values
+                    geometry = tuple(geometry)
+                    require(
+                        pair_id not in pair_designs
+                        or pair_designs[pair_id] == geometry,
+                        f"inconsistent variant-pair design rows: {pair_id}",
+                    )
+                    pair_designs[pair_id] = geometry
                 error = np.abs(
                     batch_array(batch, "interaction_log2_skew", float)
                     - batch_array(batch, "altalt_log2_skew", float)
@@ -448,18 +1021,54 @@ def verify_concrete_dataset(
                     and pc.all(
                         batch.column("sequence_geometry_valid")
                     ).as_py(),
-                    f"invalid variant-pair sequence geometry: {partition}",
-                )
-                require(
-                    set(
-                        pc.unique(
-                            batch.column("sequence_orientation")
-                        ).to_pylist()
-                    )
-                    == {"direct"},
-                    f"unexpected variant-pair sequence orientation: {partition}",
+                    f"generated variant-pair geometry flag is false: {partition}",
                 )
             else:
+                saturation_columns = [
+                    batch.column(column).to_pylist()
+                    for column in (
+                        "pair_id",
+                        "background_id",
+                        "sequence",
+                        "mutation_position",
+                        "mutation_base",
+                        "mutation_code",
+                        "sequence_geometry_valid",
+                    )
+                ]
+                for values in zip(*saturation_columns, strict=True):
+                    pair_id, *geometry = values
+                    geometry = tuple(geometry)
+                    require(
+                        pair_id not in saturation_constructs
+                        or saturation_constructs[pair_id] == geometry,
+                        f"inconsistent saturation construct rows: {pair_id}",
+                    )
+                    saturation_constructs[pair_id] = geometry
+                    (
+                        _,
+                        sequence,
+                        mutation_position,
+                        mutation_base,
+                        mutation_code,
+                        _,
+                    ) = geometry
+                    require(
+                        isinstance(mutation_position, int)
+                        and 1 <= mutation_position <= len(sequence),
+                        f"saturation position is outside sequence: {pair_id}",
+                    )
+                    observed_base = sequence[mutation_position - 1]
+                    if mutation_code == "m0":
+                        saturation_row_counts["baseline"] += 1
+                        saturation_row_counts[
+                            "baseline_metadata_mismatch"
+                        ] += int(observed_base != mutation_base)
+                    else:
+                        saturation_row_counts["nonbaseline"] += 1
+                        saturation_row_counts[
+                            "nonbaseline_matching"
+                        ] += int(observed_base == mutation_base)
                 error = np.abs(
                     batch_array(batch, "log2_skew", float)
                     - batch_array(batch, "activity", float)
@@ -478,7 +1087,7 @@ def verify_concrete_dataset(
                     and pc.all(
                         batch.column("sequence_geometry_valid")
                     ).as_py(),
-                    f"invalid saturation sequence geometry: {partition}",
+                    f"generated saturation geometry flag is false: {partition}",
                 )
                 indel_rows += int(
                     batch_array(batch, "is_indel", bool).sum()
@@ -493,6 +1102,16 @@ def verify_concrete_dataset(
         )
 
     require(rows == dataset["rows"], f"dataset row declaration differs: {name}")
+    if name == "mpra":
+        verify_mpra_geometry(mpra_designs, dataset)
+    elif name == "variant_pairs":
+        verify_pair_geometry(pair_designs, dataset)
+    else:
+        verify_saturation_geometry(
+            saturation_constructs,
+            dataset,
+            saturation_row_counts,
+        )
     identity = dataset["measurement_identity"]
     if name == "mpra":
         require(
@@ -574,7 +1193,7 @@ def verify_manifest(
         outputs.get("processing") == processing_identity(),
         "processing or environment identity differs from manifest",
     )
-    validate_sources()
+    validate_sources(manifest=manifest)
     verify_closed_world(manifest, include_full=include_full)
     records = manifest_records(manifest, include_full=include_full)
     require(records, "manifest has no requested outputs")
@@ -599,7 +1218,11 @@ def reconstruct(
         dir=ROOT,
     ) as temporary:
         rebuilt_root = Path(temporary)
-        rebuilt = build_all(rebuilt_root, full=include_full)
+        rebuilt = build_all(
+            rebuilt_root,
+            full=include_full,
+            manifest=observed,
+        )
         expected = manifest_view(observed, include_full=include_full)
         require(
             rebuilt == expected,
@@ -638,22 +1261,29 @@ def main() -> None:
         action="store_true",
         help=argparse.SUPPRESS,
     )
+    parser.add_argument(
+        "--candidate-manifest",
+        type=Path,
+        help=(
+            "reviewed-refresh mode only: verify against this explicit "
+            "candidate instead of HEAD:manifest.json"
+        ),
+    )
     args = parser.parse_args()
     require(
         not (args.curated_only and args.full),
         "--curated-only and deprecated --full are mutually exclusive",
     )
-    manifest_path = ROOT / MANIFEST_NAME
-    require(manifest_path.is_file(), f"missing {MANIFEST_NAME}")
-    validate_runtime_lock()
-    observed = json.loads(manifest_path.read_text(encoding="utf-8"))
-    include_full = not args.curated_only
-    curated_count, full_count = verify_manifest(
-        observed,
-        include_full=include_full,
-    )
-    if args.reconstruct:
-        reconstruct(observed, include_full=include_full)
+    with repository_release_lock(recover=True):
+        validate_runtime_lock()
+        observed = load_manifest(args.candidate_manifest)
+        include_full = not args.curated_only
+        curated_count, full_count = verify_manifest(
+            observed,
+            include_full=include_full,
+        )
+        if args.reconstruct:
+            reconstruct(observed, include_full=include_full)
     message = (
         f"verified {curated_count} curated output files"
         + (f" and {full_count} full output files" if include_full else "")
@@ -661,9 +1291,12 @@ def main() -> None:
     if args.reconstruct:
         message += " against the manifest and same-implementation reconstruction"
     else:
-        message += (
-            " against the committed manifest; no assay rows were rebuilt"
+        selected = (
+            f"candidate manifest {args.candidate_manifest}"
+            if args.candidate_manifest is not None
+            else "committed HEAD manifest"
         )
+        message += f" against the {selected}; no assay rows were rebuilt"
     print(message)
 
 

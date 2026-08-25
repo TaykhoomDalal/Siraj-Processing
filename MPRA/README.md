@@ -5,8 +5,12 @@ Nature Supplementary Table 2 allele oligos, then writes one Parquet per cell
 type:
 
 ```bash
-python MPRA/process.py
+python MPRA/process.py --output /path/to/empty/mpra-staging
 ```
+
+This is a nonpublishing staging command: it requires a new output directory,
+reconstructs the assay, and validates every staged file against the selected
+manifest. Whole-release publication is only performed by `scripts/process.py`.
 
 The standard files retain all 2,720,352 association-context rows and select 31
 useful columns. They add stable measurement grouping plus official allele
@@ -17,7 +21,8 @@ The model-facing fields follow the shared release vocabulary: `pair_id`,
 `sequence`, `alt_sequence`, `label`, and `cell_line`. The assay target remains
 explicitly named `log2_skew`; association context remains assay-specific.
 
-Use `python MPRA/process.py --full` to also write 119-column
+Use `python MPRA/process.py --full --output /path/to/empty/mpra-staging` to
+also write 119-column
 `mpra-*-full.parquet` archival files. The curated and full files coexist.
 `scripts/build_hf_release.py` copies only the standard curated files.
 

@@ -2,21 +2,28 @@
 from __future__ import annotations
 
 import argparse
-import json
+import fcntl
+import hashlib
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
+import pyarrow.parquet as pq
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import require, sha256
-from release import safe_relative_path
-from siraj_processing import MANIFEST_NAME
+from common import require
+from release import safe_relative_path, sync_directory, verify_parquet
+from siraj_processing import load_manifest
 
 
 REPOSITORY_URL = "https://github.com/TaykhoomDalal/Siraj-Processing"
+DOCUMENTATION_URL = f"{REPOSITORY_URL}/blob/main/README.md"
 RELEASES = {
     "mpra": ("siraj-mpra", "MPRA/HF_DATASET_CARD.md"),
     "variant_pairs": (
@@ -39,6 +46,16 @@ def git(root: Path, *arguments: str) -> str:
         timeout=30,
     )
     return result.stdout.strip()
+
+
+def git_blob_bytes(root: Path, revision: str, path: str) -> bytes:
+    result = subprocess.run(
+        ["git", "-C", str(root), "show", f"{revision}:{path}"],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return result.stdout
 
 
 def require_clean_head(root: Path) -> str:
@@ -66,65 +83,115 @@ def require_clean_head(root: Path) -> str:
     return commit
 
 
-def copy(source: Path, target: Path) -> None:
-    require(
-        source.is_file() and not source.is_symlink(),
-        f"release source is not a plain file: {source}",
-    )
+def arrow_schema_record(schema) -> list[dict[str, str]]:
+    return [
+        {"name": field.name, "type": str(field.type)}
+        for field in schema
+    ]
+
+
+def copy_manifest_parquet(
+    source: Path,
+    target: Path,
+    record: dict,
+    schema: list[dict[str, str]],
+) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".tmp")
     temporary.unlink(missing_ok=True)
-    shutil.copyfile(source, temporary)
-    require(
-        sha256(temporary) == sha256(source),
-        f"staged copy differs: {source}",
-    )
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(source, flags)
+    try:
+        source_stat = os.fstat(descriptor)
+        require(
+            stat.S_ISREG(source_stat.st_mode),
+            f"release source is not a regular file: {source}",
+        )
+        require(
+            source_stat.st_size == record["bytes"],
+            f"release source byte size differs from manifest: {source}",
+        )
+        with os.fdopen(descriptor, "rb", closefd=False) as source_handle:
+            parquet = pq.ParquetFile(source_handle)
+            require(
+                parquet.metadata.num_rows == record["rows"],
+                f"release source row count differs from manifest: {source}",
+            )
+            require(
+                arrow_schema_record(parquet.schema_arrow) == schema,
+                f"release source schema differs from manifest: {source}",
+            )
+            source_handle.seek(0)
+            digest = hashlib.sha256()
+            copied = 0
+            with temporary.open("wb") as target_handle:
+                while True:
+                    block = source_handle.read(1 << 20)
+                    if not block:
+                        break
+                    target_handle.write(block)
+                    digest.update(block)
+                    copied += len(block)
+                target_handle.flush()
+                os.fsync(target_handle.fileno())
+        require(
+            copied == record["bytes"]
+            and digest.hexdigest() == record["sha256"],
+            f"release source bytes differ from manifest: {source}",
+        )
+    finally:
+        os.close(descriptor)
     os.replace(temporary, target)
+    sync_directory(target.parent)
+    verify_parquet(target, record, schema, "staged Hugging Face file")
 
 
 def render_card(
-    source: Path,
+    source: bytes,
     target: Path,
+    source_name: str,
     dataset_directory: str,
-    processing_commit: str,
-) -> None:
+) -> bytes:
+    processing_link = f"{REPOSITORY_URL}/tree/main/{dataset_directory}"
+    text = source.decode("utf-8")
     require(
-        source.is_file() and not source.is_symlink(),
-        f"dataset card is not a plain file: {source}",
+        text.count(processing_link) == 1
+        and text.count(DOCUMENTATION_URL) == 1,
+        f"dataset card must contain stable processing and documentation "
+        f"links: {source_name}",
     )
-    mutable_link = (
-        f"{REPOSITORY_URL}/tree/main/{dataset_directory}"
-    )
-    immutable_link = (
-        f"{REPOSITORY_URL}/tree/{processing_commit}/{dataset_directory}"
-    )
-    text = source.read_text(encoding="utf-8")
+    normalized = " ".join(text.split())
     require(
-        text.count(mutable_link) == 1,
-        f"dataset card must contain one processing-link template: {source}",
-    )
-    rendered = text.replace(mutable_link, immutable_link)
-    normalized = " ".join(rendered.split())
-    require(
-        "pretty_name:" in rendered
-        and "tags:" in rendered
-        and "  - genomics" in rendered
+        "pretty_name:" in text
+        and "tags:" in text
+        and "  - genomics" in text
         and "no canonical machine-learning split" in normalized
         and "no official evaluation metric" in normalized,
-        f"dataset card metadata or evaluation caveat is incomplete: {source}",
+        f"dataset card metadata or evaluation caveat is incomplete: "
+        f"{source_name}",
     )
     require(
-        immutable_link in rendered and "/tree/main/" not in rendered,
-        f"dataset card lacks an immutable processing link: {source}",
+        not re.search(
+            rf"{re.escape(REPOSITORY_URL)}/(?:tree|blob)/[0-9a-f]{{40}}/",
+            text,
+        ),
+        f"dataset card contains a commit-specific GitHub URL: {source_name}",
     )
+    payload = text.encode("utf-8")
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".tmp")
     temporary.unlink(missing_ok=True)
-    temporary.write_text(rendered, encoding="utf-8")
+    with temporary.open("wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
     os.replace(temporary, target)
+    sync_directory(target.parent)
+    return payload
 
 
 def exact_flat_files(root: Path, expected: set[str]) -> None:
+    require(root.is_dir(), f"missing release directory: {root}")
     observed = set()
     for child in root.iterdir():
         require(
@@ -139,60 +206,259 @@ def exact_flat_files(root: Path, expected: set[str]) -> None:
     )
 
 
-def publish_all(staged_releases: list[tuple[Path, Path]]) -> None:
-    token = uuid.uuid4().hex
-    output_root = staged_releases[0][1].parent
-    backup_root = output_root / f".siraj-hf-backup-{token}"
-    require(not backup_root.exists(), f"backup path exists: {backup_root}")
-    backup_root.mkdir()
-    backed_up = []
-    published = []
+def verify_release_tree(
+    release_root: Path,
+    manifest: dict,
+    rendered_cards: dict[str, bytes],
+) -> None:
+    expected_directories = {directory for directory, _ in RELEASES.values()}
+    require(release_root.is_dir(), f"missing Hugging Face release: {release_root}")
+    observed_directories = {child.name for child in release_root.iterdir()}
+    require(
+        observed_directories == expected_directories,
+        "Hugging Face release directory allowlist differs",
+    )
+    for dataset_name, (directory, _) in RELEASES.items():
+        target_root = release_root / directory
+        dataset = manifest["outputs"]["datasets"][dataset_name]
+        expected = {"README.md"}
+        for record in dataset["partitions"].values():
+            relative = safe_relative_path(record["path"])
+            target = target_root / relative.name
+            verify_parquet(
+                target,
+                record,
+                dataset["arrow_schemas"]["curated"],
+                "published Hugging Face file",
+            )
+            expected.add(relative.name)
+        exact_flat_files(target_root, expected)
+        require(
+            (target_root / "README.md").read_bytes()
+            == rendered_cards[dataset_name],
+            f"published dataset card differs: {target_root}",
+        )
+
+
+@contextmanager
+def output_release_lock(output_root: Path):
+    lock_path = output_root.parent / f".{output_root.name}.siraj-hf.lock"
+    flags = (
+        os.O_RDWR
+        | os.O_CREAT
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    descriptor = os.open(lock_path, flags, 0o600)
     try:
-        for _, target in staged_releases:
-            if target.exists():
-                require(
-                    target.is_dir() and not target.is_symlink(),
-                    f"release target is not a plain directory: {target}",
-                )
-                backup = backup_root / target.name
-                os.replace(target, backup)
-                backed_up.append((backup, target))
-        for staged, target in staged_releases:
-            os.replace(staged, target)
-            published.append(target)
-    except Exception:
-        for target in reversed(published):
-            if target.exists():
-                shutil.rmtree(target)
-        for backup, target in reversed(backed_up):
-            if backup.exists():
-                os.replace(backup, target)
-        raise
+        metadata = os.fstat(descriptor)
+        require(
+            stat.S_ISREG(metadata.st_mode),
+            f"Hugging Face release lock is not a regular file: {lock_path}",
+        )
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
     finally:
-        if backup_root.exists():
-            shutil.rmtree(backup_root)
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+def referenced_generation(
+    output_root: Path,
+    generation_root: Path,
+) -> tuple[str, Path] | None:
+    if not os.path.lexists(output_root):
+        return None
+    require(
+        output_root.is_symlink(),
+        "existing Hugging Face output must be a managed generation "
+        f"symlink; move the legacy directory aside first: {output_root}",
+    )
+    link = os.readlink(output_root)
+    generation = (output_root.parent / link).resolve()
+    require(
+        generation.is_relative_to(generation_root.resolve())
+        and generation.is_dir(),
+        f"existing Hugging Face pointer is unmanaged or dangling: "
+        f"{output_root}",
+    )
+    return link, generation
+
+
+def remove_generation_if_unreferenced(
+    output_root: Path,
+    generation_root: Path,
+    generation: Path,
+) -> None:
+    current = referenced_generation(output_root, generation_root)
+    if current is not None and current[1] == generation.resolve():
+        return
+    if generation.exists():
+        require(
+            generation.is_dir() and not generation.is_symlink(),
+            f"unsafe Hugging Face generation: {generation}",
+        )
+        shutil.rmtree(generation)
+
+
+def cleanup_unreferenced_generations(
+    output_root: Path,
+    generation_root: Path,
+    keep: set[Path] | None = None,
+) -> None:
+    if not generation_root.exists():
+        return
+    keep_resolved = {path.resolve() for path in (keep or set())}
+    current = referenced_generation(output_root, generation_root)
+    if current is not None:
+        keep_resolved.add(current[1])
+    for child in generation_root.iterdir():
+        require(
+            child.is_dir() and not child.is_symlink(),
+            f"unexpected Hugging Face generation entry: {child}",
+        )
+        if child.resolve() not in keep_resolved:
+            shutil.rmtree(child)
+    sync_directory(generation_root)
+
+
+def _publish_generation_locked(
+    output_root: Path,
+    generation_root: Path,
+    generation: Path,
+    validate,
+) -> None:
+    require(
+        generation.resolve().parent == generation_root.resolve()
+        and generation.is_dir()
+        and not generation.is_symlink(),
+        f"unsafe Hugging Face generation: {generation}",
+    )
+    previous = referenced_generation(output_root, generation_root)
+    previous_link = previous[0] if previous is not None else None
+    previous_generation = previous[1] if previous is not None else None
+    pointer = output_root.parent / (
+        f".{output_root.name}.pointer-{uuid.uuid4().hex}"
+    )
+    pointer.symlink_to(os.path.relpath(generation, start=output_root.parent))
+    try:
+        os.replace(pointer, output_root)
+        sync_directory(output_root.parent)
+        validate()
+    except BaseException:
+        pointer.unlink(missing_ok=True)
+        try:
+            current = referenced_generation(output_root, generation_root)
+            if previous_link is None:
+                if current is not None and current[1] == generation.resolve():
+                    output_root.unlink()
+            else:
+                rollback = output_root.parent / (
+                    f".{output_root.name}.rollback-{uuid.uuid4().hex}"
+                )
+                rollback.symlink_to(previous_link)
+                os.replace(rollback, output_root)
+            sync_directory(output_root.parent)
+        finally:
+            remove_generation_if_unreferenced(
+                output_root,
+                generation_root,
+                generation,
+            )
+        raise
+    current = referenced_generation(output_root, generation_root)
+    require(
+        current is not None and current[1] == generation.resolve(),
+        "published Hugging Face pointer changed during validation",
+    )
+    if previous_generation is not None and previous_generation != generation:
+        remove_generation_if_unreferenced(
+            output_root,
+            generation_root,
+            previous_generation,
+        )
+    sync_directory(generation_root)
+
+
+def publish_generation(
+    output_root: Path,
+    generation_root: Path,
+    generation: Path,
+    validate,
+) -> None:
+    with output_release_lock(output_root):
+        _publish_generation_locked(
+            output_root,
+            generation_root,
+            generation,
+            validate,
+        )
 
 
 def build_releases(
     root: Path,
     output_root: Path,
-    processing_commit: str,
+    processing_revision: str,
+    manifest: dict | None = None,
+    repository_validator=None,
+    card_templates: dict[str, bytes] | None = None,
 ) -> None:
-    manifest = json.loads(
-        (root / MANIFEST_NAME).read_text(encoding="utf-8")
+    manifest = manifest or load_manifest()
+    output_root = output_root.expanduser().absolute()
+    output_root.parent.mkdir(parents=True, exist_ok=True)
+    require(
+        output_root != root and not output_root.is_relative_to(root),
+        "release output must be outside the processing repository",
     )
-    outputs = manifest["outputs"]
-    staging_root = output_root / (
-        f".siraj-hf-staging-{uuid.uuid4().hex}"
+    require(
+        len(processing_revision) == 40
+        and all(
+            character in "0123456789abcdef"
+            for character in processing_revision
+        ),
+        f"invalid captured processing revision: {processing_revision}",
     )
-    require(not staging_root.exists(), f"staging path exists: {staging_root}")
-    staging_root.mkdir()
-    staged_releases = []
+    if card_templates is not None:
+        require(
+            set(card_templates) == set(RELEASES),
+            "explicit card template set differs from release set",
+        )
+    with output_release_lock(output_root):
+        _build_releases_locked(
+            root,
+            output_root,
+            processing_revision,
+            manifest,
+            repository_validator,
+            card_templates,
+        )
+
+
+def _build_releases_locked(
+    root: Path,
+    output_root: Path,
+    processing_revision: str,
+    manifest: dict,
+    repository_validator,
+    card_templates: dict[str, bytes] | None,
+) -> None:
+    generation_root = output_root.parent / (
+        f".{output_root.name}.siraj-hf-generations"
+    )
+    require(
+        not generation_root.is_symlink(),
+        f"generation root must not be a symlink: {generation_root}",
+    )
+    generation_root.mkdir(exist_ok=True)
+    cleanup_unreferenced_generations(output_root, generation_root)
+    generation = generation_root / uuid.uuid4().hex
+    generation.mkdir()
+    rendered_cards = {}
     try:
         for dataset_name, (directory, card) in RELEASES.items():
-            target_root = staging_root / directory
+            target_root = generation / directory
             target_root.mkdir()
-            dataset = outputs["datasets"][dataset_name]
+            dataset = manifest["outputs"]["datasets"][dataset_name]
             dataset_directory = Path(card).parent
             expected = {"README.md"}
             for record in dataset["partitions"].values():
@@ -207,29 +473,50 @@ def build_releases(
                     relative.name not in expected,
                     f"duplicate curated release filename: {relative.name}",
                 )
-                source = root / relative
-                target = target_root / source.name
-                copy(source, target)
-                expected.add(target.name)
-            render_card(
-                root / card,
+                copy_manifest_parquet(
+                    root / relative,
+                    target_root / relative.name,
+                    record,
+                    dataset["arrow_schemas"]["curated"],
+                )
+                expected.add(relative.name)
+            card_bytes = (
+                card_templates[dataset_name]
+                if card_templates is not None
+                else git_blob_bytes(root, processing_revision, card)
+            )
+            rendered_cards[dataset_name] = render_card(
+                card_bytes,
                 target_root / "README.md",
+                card,
                 dataset_directory.as_posix(),
-                processing_commit,
             )
             exact_flat_files(target_root, expected)
-            staged_releases.append((target_root, output_root / directory))
-        expected_files = {
-            target: {child.name for child in staged.iterdir()}
-            for staged, target in staged_releases
-        }
-        publish_all(staged_releases)
-        for _, target in staged_releases:
-            expected = expected_files[target]
-            exact_flat_files(target, expected)
-    finally:
-        if staging_root.exists():
-            shutil.rmtree(staging_root)
+        verify_release_tree(generation, manifest, rendered_cards)
+        sync_directory(generation)
+        def validate_publication() -> None:
+            verify_release_tree(
+                output_root,
+                manifest,
+                rendered_cards,
+            )
+            if repository_validator is not None:
+                repository_validator()
+
+        _publish_generation_locked(
+            output_root,
+            generation_root,
+            generation,
+            validate_publication,
+        )
+        cleanup_unreferenced_generations(output_root, generation_root)
+    except BaseException:
+        remove_generation_if_unreferenced(
+            output_root,
+            generation_root,
+            generation,
+        )
+        raise
 
 
 def main() -> None:
@@ -238,21 +525,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     processing_commit = require_clean_head(root)
-    requested_output = args.output.expanduser().absolute()
-    require(
-        not requested_output.is_symlink(),
-        f"release output must not be a symlink: {requested_output}",
-    )
-    output_root = requested_output.resolve()
-    require(
-        output_root != root,
-        "release output must not be the processing repository root",
-    )
-    output_root.mkdir(parents=True, exist_ok=True)
-    require(
-        output_root.is_dir() and not output_root.is_symlink(),
-        f"release output is not a plain directory: {output_root}",
-    )
+    manifest = load_manifest()
     subprocess.run(
         [sys.executable, str(root / "scripts/verify_outputs.py")],
         check=True,
@@ -262,10 +535,19 @@ def main() -> None:
         require_clean_head(root) == processing_commit,
         "processing HEAD changed during release verification",
     )
-    build_releases(root, output_root, processing_commit)
+    build_releases(
+        root,
+        args.output,
+        processing_commit,
+        manifest=manifest,
+        repository_validator=lambda: require(
+            require_clean_head(root) == processing_commit,
+            "processing HEAD changed during Hugging Face staging",
+        ),
+    )
     print(
-        f"built three exact cards-plus-curated-Parquet releases under "
-        f"{output_root}"
+        f"published three exact cards-plus-curated-Parquet releases through "
+        f"the atomic generation pointer {args.output}"
     )
 
 

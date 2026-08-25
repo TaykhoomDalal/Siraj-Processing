@@ -11,21 +11,30 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from siraj_processing import (
     DATA_ROOT,
     process_variant_pairs,
-    validate_runtime_lock,
-    validate_sources,
 )
+from release import stage_assay
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--candidate-manifest",
+        type=Path,
+        help="reviewed-refresh staging mode only",
+    )
     args = parser.parse_args()
-    validate_runtime_lock()
-    before = validate_sources()
-    result = process_variant_pairs(ROOT, DATA_ROOT, full=args.full)
-    if before != validate_sources():
-        raise RuntimeError("source changed during variant-pair processing")
+    result = stage_assay(
+        dataset_name="variant_pairs",
+        output_root=args.output,
+        data_root=DATA_ROOT,
+        full=args.full,
+        candidate_manifest=args.candidate_manifest,
+        processor=process_variant_pairs,
+    )
     print(json.dumps(result, indent=2, sort_keys=True))
+    print(f"staged nonpublishing variant-pair outputs under {args.output}")
 
 
 if __name__ == "__main__":

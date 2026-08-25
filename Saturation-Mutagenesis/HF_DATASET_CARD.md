@@ -94,6 +94,9 @@ same-implementation reconstruction are available at:
 
 <https://github.com/TaykhoomDalal/Siraj-Processing/tree/main/Saturation-Mutagenesis>
 
+Stable repository-wide processing documentation:
+<https://github.com/TaykhoomDalal/Siraj-Processing/blob/main/README.md>
+
 ## Citation
 
 Siraj, L. et al. *Functional dissection of complex trait variants at

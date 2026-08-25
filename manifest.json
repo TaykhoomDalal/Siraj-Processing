@@ -2311,16 +2311,16 @@
             "sha256": "76b8d6ea3e6f0273f7fa1a43e0c99726c8edca2d2b276ad7afa964c154bf730f"
           },
           "scripts/process.py": {
-            "bytes": 1121,
-            "sha256": "2dd6f283330ec42314d8fc19d1ac7f5bb341bd2e45438bed75b65ec386bad148"
+            "bytes": 1471,
+            "sha256": "ac0ba99c630204e9c3784e79502ba3a6a63c930e7a5a787bfe9f19417e010283"
           },
           "scripts/release.py": {
-            "bytes": 6432,
-            "sha256": "9f657965022dd61d40a9048b57562c16b51c8351f3bc3fd2707987565be5fc73"
+            "bytes": 17899,
+            "sha256": "844d61b6c422e75051c2dee0b456f2ce6f6ce42bcbb8a13f791301a0dc6ad5da"
           },
           "scripts/siraj_processing.py": {
-            "bytes": 58483,
-            "sha256": "8522bc7576596195ba84915489f207a950e9dc23f70d102f9ef4cf3bf9cf1ae5"
+            "bytes": 62725,
+            "sha256": "1568cb949a1c814114714561badb6b470c3bfdcf38ea3cd4110e10914fa8b3a0"
           }
         }
       }

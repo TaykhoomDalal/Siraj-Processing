@@ -11,4 +11,9 @@ Variant-Pairs/*.parquet
 Saturation-Mutagenesis/*.parquet
 /.siraj-verification-staging-*/
 /.siraj-processing-staging-*/
-/.siraj-release-backup-*/
+/.siraj-release-transaction/
+/.siraj-release.lock
+/.siraj-concurrency-tests/
+/.siraj-assay-staging-*/
+/.siraj-hf-generations/
+/.siraj-hf-test-*/

@@ -31,10 +31,22 @@ def main() -> None:
     mode.add_argument(
         "--curated-only",
         action="store_true",
-        help="write only the curated Parquets and leave existing full files",
+        help="atomically publish curated Parquets and remove full files",
+    )
+    parser.add_argument(
+        "--candidate-manifest",
+        type=Path,
+        help=(
+            "reviewed-refresh mode only: validate and publish against this "
+            "explicit candidate instead of HEAD:manifest.json"
+        ),
     )
     args = parser.parse_args()
-    manifest = build_release(full=args.full)
+    manifest = build_release(
+        full=args.full,
+        candidate_manifest=args.candidate_manifest,
+        remove_full=args.curated_only,
+    )
     print(
         json.dumps(
             summarize(manifest),

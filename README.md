@@ -68,14 +68,16 @@ whole-release orchestration, verification, and Hub packaging stay under
   variant-pair `pair_id`, and saturation `parent_context_id` (or at least
   `background_id`).
 - Raw downloads, extracted inputs, and generated Parquets are gitignored.
-  The committed `manifest.json` is the golden source/output declaration used
-  by the downloader and verifier. Normal processing never rewrites it.
+  Normal download, processing, and verification read `HEAD:manifest.json`
+  and require the working-tree copy to be byte-identical before use.
 - Whole-release processing builds all requested Parquets in repository-local
   staging, compares them with the committed manifest, and only then replaces
-  the release files with rollback backups. Curated-only orchestration removes
-  full artifacts only after curated verification succeeds.
-- Manifest refresh is a separate maintainer action. Hub releases likewise use
-  fresh exact-allowlist staging and same-filesystem replacement.
+  the release through a durable, recoverable transaction. Curated publication
+  and full-artifact removal are one transaction. Publication and verification
+  serialize on a repository-scoped OS file lock.
+- Manifest refresh is a separate, explicit candidate-manifest workflow that
+  does not modify the committed manifest or publish outputs. Hub releases use
+  validated immutable generations and one atomic pointer replacement.
 - Rights remain component-specific; see [NOTICE.md](NOTICE.md).
 
 ## Outputs
@@ -192,14 +194,28 @@ mamba run --name siraj-processing python scripts/verify_outputs.py
 ```
 
 Normal processing stages the release and requires its generated declarations
-and hashes to match the committed golden manifest before replacing any output.
-It cannot bless changed data. After reviewing an intentional processing
-change, a maintainer explicitly refreshes the full golden release with:
+and hashes to match the byte-identical committed golden manifest before
+replacing any output. It cannot bless changed data. To prepare an intentional
+refresh without publishing or modifying `manifest.json`, generate an explicit
+candidate:
 
 ```bash
-mamba run --name siraj-processing python scripts/refresh_manifest.py
-mamba run --name siraj-processing python scripts/verify_outputs.py
+mamba run --name siraj-processing python scripts/refresh_manifest.py \
+  --candidate-manifest /review/path/siraj-manifest-candidate.json
 ```
+
+After review, stage/publish and verify only through the explicit refresh mode:
+
+```bash
+mamba run --name siraj-processing python scripts/process.py --full \
+  --candidate-manifest /review/path/siraj-manifest-candidate.json
+mamba run --name siraj-processing python scripts/verify_outputs.py \
+  --candidate-manifest /review/path/siraj-manifest-candidate.json
+```
+
+The reviewed candidate must then replace `manifest.json` in the same commit as
+the processing change. Until that commit exists, normal commands intentionally
+continue to reject the dirty manifest/code identity.
 
 No-op full verification of already generated curated and full outputs (no
 download or processing step):
@@ -266,18 +282,25 @@ mamba run --name siraj-processing python scripts/build_hf_release.py \
   --output /path/to/hf-datasets/siraj
 ```
 
-This writes `siraj-mpra/`, `siraj-variant-pairs/`, and
-`siraj-saturation-mutagenesis/` under the requested output directory, each
-with exactly its dataset card and curated flat Parquet files. Each target is
-built in fresh staging and replaced from an exact allowlist; processing
-manifests, full Parquets, and stale sidecars are never copied. The builder
-requires a clean Git HEAD and rewrites each card's processing link to that
-immutable commit.
+The requested output path becomes a managed symlink to an immutable generation
+containing `siraj-mpra/`, `siraj-variant-pairs/`, and
+`siraj-saturation-mutagenesis/`. Every source file descriptor and staged file
+is checked directly against manifest bytes, SHA-256, row count, and Arrow
+schema. One atomic pointer replacement publishes all three releases; the prior
+generation remains available for rollback through final validation. Existing
+unmanaged output directories are rejected rather than migrated non-atomically.
+The builder requires a clean Git HEAD, but cards retain stable `main` branch
+processing and documentation links rather than commit-specific URLs. Exact
+processing revisions remain internal manifest/provenance data. Card bytes are
+loaded from the captured clean HEAD Git blobs, and concurrent publishers
+serialize on an output-root-scoped OS file lock through pointer validation and
+generation cleanup.
 
 ## Verification
 
 ```bash
 mamba run --name siraj-processing python scripts/verify_outputs.py
+mamba run --name siraj-processing python scripts/test_locking.py -v
 ```
 
 The default verifier checks every curated and declared full Parquet

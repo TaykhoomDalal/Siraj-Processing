@@ -5,6 +5,8 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -638,9 +640,49 @@ def file_identity(path: Path) -> dict[str, Any]:
     }
 
 
-def load_manifest() -> dict[str, Any]:
-    require(MANIFEST.is_file(), f"missing {MANIFEST_NAME}")
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+def committed_manifest_bytes() -> bytes:
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"HEAD:{MANIFEST_NAME}"],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    require(result.stdout, f"HEAD:{MANIFEST_NAME} is empty")
+    return result.stdout
+
+
+def candidate_manifest_path(path: Path) -> Path:
+    candidate = path.expanduser().absolute()
+    require(
+        candidate.resolve(strict=False) != MANIFEST.resolve(),
+        "candidate manifest must not be the working-tree manifest.json",
+    )
+    require(
+        not candidate.is_symlink(),
+        f"candidate manifest must not be a symlink: {candidate}",
+    )
+    return candidate
+
+
+def load_manifest(candidate_manifest: Path | None = None) -> dict[str, Any]:
+    if candidate_manifest is None:
+        require(MANIFEST.is_file(), f"missing {MANIFEST_NAME}")
+        committed = committed_manifest_bytes()
+        require(
+            MANIFEST.read_bytes() == committed,
+            "working-tree manifest.json differs from HEAD:manifest.json; "
+            "normal operations require byte equality. Use the explicit "
+            "--candidate-manifest refresh workflow for reviewed changes",
+        )
+        payload = committed
+    else:
+        candidate = candidate_manifest_path(candidate_manifest)
+        require(
+            candidate.is_file(),
+            f"missing candidate manifest: {candidate}",
+        )
+        payload = candidate.read_bytes()
+    manifest = json.loads(payload.decode("utf-8"))
     require(
         manifest.get("manifest_version") == 3,
         "unsupported unified manifest version",
@@ -698,8 +740,10 @@ def load_manifest() -> dict[str, Any]:
     return manifest
 
 
-def source_file_records() -> dict[str, dict[str, Any]]:
-    sources = load_manifest()["sources"]
+def source_file_records(
+    manifest: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    sources = (manifest or load_manifest())["sources"]
     records = {}
     for record in sources["assets"].values():
         if "source_path" in record:
@@ -855,9 +899,12 @@ def validate_runtime_lock() -> dict[str, Any]:
     }
 
 
-def validate_sources(data_root: Path = DATA_ROOT) -> dict[str, dict[str, Any]]:
+def validate_sources(
+    data_root: Path = DATA_ROOT,
+    manifest: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
     observed = {}
-    for relative_text, expected in source_file_records().items():
+    for relative_text, expected in source_file_records(manifest).items():
         relative = Path(relative_text)
         require(
             not relative.is_absolute() and ".." not in relative.parts,
@@ -1627,6 +1674,79 @@ def load_saturation_sequences(path: Path) -> pd.DataFrame:
         "saturation sequence header changed",
     )
     sequences["final_id"] = normalize_saturation_id(sequences["final_id"])
+    sequences["_mutation_code"] = sequences["final_id"].str.rsplit(
+        ":", n=1
+    ).str[-1]
+    sequences["_background_id"] = sequences["final_id"].str.rsplit(
+        ":", n=1
+    ).str[0]
+    baseline = sequences.loc[
+        sequences["_mutation_code"].eq("m0"),
+        ["_background_id", "sequence"],
+    ].drop_duplicates()
+    require(
+        baseline["_background_id"].is_unique,
+        "saturation backgrounds do not have one baseline sequence",
+    )
+    require(
+        set(sequences["_background_id"]) == set(baseline["_background_id"]),
+        "saturation background lacks an m0 baseline",
+    )
+    baseline_by_background = dict(
+        baseline.itertuples(index=False, name=None)
+    )
+    mutation_pattern = re.compile(r"m([ACGT])([1-9][0-9]*)([ACGT])")
+    for (
+        sequence,
+        position,
+        mutation_base,
+        mutation_code,
+        background_id,
+    ) in sequences[
+        [
+            "sequence",
+            "mut_pos",
+            "mut_base",
+            "_mutation_code",
+            "_background_id",
+        ]
+    ].drop_duplicates().itertuples(index=False, name=None):
+        if mutation_code == "m0":
+            require(
+                pd.isna(position) and pd.isna(mutation_base),
+                "saturation m0 source row carries mutation metadata",
+            )
+            continue
+        match = mutation_pattern.fullmatch(str(mutation_code))
+        require(match is not None, f"invalid saturation mutation code: {mutation_code}")
+        reference, code_position, alternate = match.groups()
+        code_position = int(code_position)
+        require(
+            int(position) == code_position
+            and str(mutation_base).upper() == alternate
+            and reference != alternate,
+            f"saturation mutation code/position/base disagree: {mutation_code}",
+        )
+        baseline_sequence = baseline_by_background[background_id]
+        require(
+            len(baseline_sequence) == len(sequence),
+            f"saturation sequence length disagrees with baseline: "
+            f"{mutation_code}",
+        )
+        differences = [
+            index
+            for index, bases in enumerate(
+                zip(baseline_sequence, sequence),
+                start=1,
+            )
+            if bases[0] != bases[1]
+        ]
+        require(
+            differences == [code_position]
+            and baseline_sequence[code_position - 1] == reference
+            and sequence[code_position - 1] == alternate,
+            f"saturation sequence change disagrees with code: {mutation_code}",
+        )
     grouped = sequences.groupby("final_id", dropna=False)["sequence"].nunique()
     require(
         int((grouped > 1).sum()) == 0,
@@ -1796,9 +1916,11 @@ def build_all(
     output_root: Path = ROOT,
     data_root: Path = DATA_ROOT,
     full: bool = False,
+    manifest: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    sources = load_manifest()["sources"]
-    inputs_before = validate_sources(data_root)
+    base_manifest = manifest or load_manifest()
+    sources = base_manifest["sources"]
+    inputs_before = validate_sources(data_root, base_manifest)
     adapters = adapter_metadata(
         data_root / "source/41586_2026_10121_MOESM5_ESM.xlsx"
     )
@@ -1809,7 +1931,10 @@ def build_all(
         ),
         "saturation": process_saturation(output_root, data_root, full=full),
     }
-    require(inputs_before == validate_sources(data_root), "source changed during build")
+    require(
+        inputs_before == validate_sources(data_root, base_manifest),
+        "source changed during build",
+    )
     manifest = {
         "manifest_version": 3,
         "sources": sources,

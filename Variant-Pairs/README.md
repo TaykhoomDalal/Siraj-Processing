@@ -5,8 +5,13 @@ the exact `RR`, `AR`, `RA`, and `AA` oligos in official Nature Supplementary
 Table 18:
 
 ```bash
-python Variant-Pairs/process.py
+python Variant-Pairs/process.py \
+  --output /path/to/empty/variant-pair-staging
 ```
+
+This is a nonpublishing staging command: it requires a new output directory,
+reconstructs the assay, and validates every staged file against the selected
+manifest. Whole-release publication is only performed by `scripts/process.py`.
 
 With `--full`, it preserves all 103 released measurement columns and adds:
 
@@ -26,7 +31,7 @@ lengths because indel alleles are preserved.
 The standard files contain 42 primary measurement, sequence, effect, and
 activity-call columns. Public `sequence` is the `RR` baseline,
 `interaction_log2_skew` is the published interaction, and `label` is the
-published interaction call. Use `python Variant-Pairs/process.py --full` to
+published interaction call. Pass `--full` to the staging command to
 additionally write 115-column `variant-pairs-*-full.parquet` files.
 `scripts/build_hf_release.py` copies only the standard curated files.
 
