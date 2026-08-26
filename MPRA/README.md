@@ -58,6 +58,7 @@ are required, not clip it.
 machine-learning partitions, or group by `variant` for variant-held-out work.
 Cell-line files are access partitions only.
 
-Coordinate-like `variant` values come from heterogeneous cohorts without one
-uniform assembly declaration. The optional `hg38_variant` is source metadata,
-not a locally re-derived or independently validated locus.
+Source `variant` coordinates are intended as hg19/GRCh37, as documented
+upstream, but cohort-wide coordinates were not independently revalidated
+locally. Source `variant_hg38`, published as optional `hg38_variant`, is
+source-provided lifted metadata rather than a locally re-derived liftover.

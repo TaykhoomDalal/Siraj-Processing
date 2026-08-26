@@ -79,7 +79,7 @@ are used only where their semantics match.
 | `label` | Published expression-modulating-variant (`emVar`) call. |
 | `log2_skew`, `log2_skew_se`, `log2_skew_log_padj` | Published paired-model alternate-versus-reference effect, standard error, and adjusted significance score. The last field contains 412 source-native positive infinities. |
 | `cell_line`, `assay_id`, `library` | Assayed cell line, released result/window identifier, and oligo-library batch. |
-| `variant`, `hg38_variant`, `ref`, `alt` | Source-native variant identifier, optional released hg38 identifier, and assayed alleles. Coordinate-like IDs are not treated as validated loci because source cohorts do not all provide the same explicit assembly field; `hg38_variant` is not locally re-derived. |
+| `variant`, `hg38_variant`, `ref`, `alt` | Source-intended hg19/GRCh37 variant coordinate, optional source-provided lifted hg38 metadata, and assayed alleles. The upstream release documents the hg19/GRCh37 intent, but cohort-wide coordinates were not independently revalidated locally. Source `variant_hg38`, published here as `hg38_variant`, was not locally re-derived. |
 | `ref_activity`, `ref_activity_se` | Reference-allele reporter activity and standard error. |
 | `alt_activity`, `alt_activity_se` | Alternate-allele reporter activity and standard error. |
 | `is_active` | Published active-element call. |

@@ -61,9 +61,12 @@ whole-release orchestration, verification, and Hub packaging stay under
   Supplementary Table 18; and saturation constructs from
   `satmut_sequences.txt.gz`. They exclude 15 bp synthesis adapters and are
   never genome-re-extracted, padded, truncated, or forced to one length.
-- Coordinate-like source identifiers remain opaque where a uniform assembly
-  is unavailable. Sequence-geometry validation proves oligo consistency, not
-  reference-genome placement or liftover.
+- Source-intended genomic coordinates are hg19/GRCh37. Upstream documentation
+  supplies that assembly intent, but cohort-wide coordinates were not
+  independently revalidated locally. MPRA source `variant_hg38`, published as
+  `hg38_variant`, is source-provided lifted metadata rather than a local
+  liftover. Sequence-geometry validation proves oligo consistency, not
+  reference-genome placement.
 - Recommended grouping is MPRA `pair_id` (or `variant` for variant holdout),
   variant-pair `component_id` for strict variant-disjoint evaluation (or
   `variant_pair_group_id` for pair-held-out evaluation), and saturation
@@ -367,13 +370,15 @@ indicator.
 
 ## Coordinate limitations
 
-The cohorts do not expose one uniform assembly contract. Coordinate-like MPRA
-and variant-pair identifiers remain source-native metadata and are not treated
-as validated loci. The released MPRA `hg38_variant` field is preserved when
-present but is not locally re-derived. Saturation `pos` is source genomic-like
-metadata, whereas `mutation_position` is a one-based position inside the
-assayed oligo. On `m0`, it is focal-variant metadata rather than an applied
-edit. Sequence-geometry checks do not establish genome assembly.
+The source intends genomic coordinates as hg19/GRCh37, as documented
+upstream. This repository preserves that assembly meaning but did not
+independently revalidate cohort-wide coordinates locally. The MPRA source
+field `variant_hg38`, published as `hg38_variant`, is source-provided lifted
+metadata and is not locally re-derived. Saturation `pos` is an hg19/GRCh37
+genomic position, whereas `mutation_position` is a one-based position inside
+the assayed oligo. On `m0`, it is focal-variant metadata rather than an
+applied edit. Sequence-geometry checks validate assay constructs, not genomic
+placement or liftover.
 
 ## Sources
 

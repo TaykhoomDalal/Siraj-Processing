@@ -85,10 +85,10 @@ table remains reproducible with `--full` in the linked processing repository.
 | `label` | Published interaction `emVar` call. |
 | `interaction_log2_skew`, `interaction_log2_skew_se`, `interaction_log2_skew_padj` | Published normalized double-edit interaction, standard error, and adjusted significance score. |
 | `cell_line`, `library` | Assayed cell line and oligo-library batch. |
-| `variant1`, `variant2` | Source-native coordinate-like design identifiers for the two variants. This release does not assign or validate one uniform genome assembly for them. |
+| `variant1`, `variant2` | Source-intended hg19/GRCh37 design coordinates for the two variants. The upstream release documents that assembly intent, but cohort-wide coordinates were not independently revalidated locally. |
 | `center_variant` | Which variant was used to center the oligo. |
 | `window` | `left`, `middle`, or `right` placement of the pair in the oligo. |
-| `distance` | Source-released design distance. It is not independently recomputed from assembly-validated loci. |
+| `distance` | Source-released design distance. It is not independently recomputed from locally revalidated loci. |
 | `{state}_activity`, `{state}_activity_se` | Absolute reporter activity and standard error for all four states. |
 | `altref_log2_skew`, `refalt_log2_skew`, `altalt_log2_skew` | Each non-reference state relative to `refref` in the paired normalized model. |
 | `altref_log2_skew_se`, `refalt_log2_skew_se`, `altalt_log2_skew_se` | Standard errors for those normalized state effects. |

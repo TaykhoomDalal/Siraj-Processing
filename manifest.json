@@ -7,8 +7,8 @@
         "kind": "physical_access_partition"
       },
       "coordinate_limitations": [
-        "variant-like identifiers come from heterogeneous cohorts without one uniform per-row assembly",
-        "hg38_variant is released source metadata and is not locally re-derived or independently validated"
+        "source-intended genomic coordinates are hg19/GRCh37; upstream documentation supplies this assembly intent, but cohort-wide coordinates were not independently revalidated locally",
+        "variant_hg38 (published as hg38_variant) is source-provided lifted metadata and was not locally re-derived or independently revalidated"
       ],
       "evaluation_status": {
         "known": [
@@ -65,7 +65,7 @@
         "kind": "physical_access_partition"
       },
       "coordinate_limitations": [
-        "chrom and pos are source-native genomic-like metadata without an independently validated assembly",
+        "chrom, pos, variant1, and variant2 are source-intended hg19/GRCh37 coordinates; upstream documents the assembly intent, but cohort-wide coordinates were not independently revalidated locally",
         "pos is not an oligo index; mutation_position is one-based inside sequence and is focal metadata on m0 baselines"
       ],
       "evaluation_status": {
@@ -124,8 +124,8 @@
         "kind": "physical_access_partition"
       },
       "coordinate_limitations": [
-        "variant1 and variant2 are source-native coordinate-like design identifiers without a validated uniform assembly",
-        "distance is source-released design metadata and is not recomputed from assembly-validated loci"
+        "variant1 and variant2 are source-intended hg19/GRCh37 design coordinates; upstream documents the assembly intent, but cohort-wide coordinates were not independently revalidated locally",
+        "distance is source-released design metadata and is not recomputed from locally revalidated loci"
       ],
       "evaluation_status": {
         "known": [
@@ -2385,8 +2385,8 @@
             "sha256": "3042bb83bf483ef4c97c8b5f8f54b588b0f583212c1e19708ba933cf6fc76881"
           },
           "scripts/siraj_processing.py": {
-            "bytes": 68944,
-            "sha256": "665ae87094f359343602b73ab6028f6b73913a6ce78d46d2ec906de99f0b9705"
+            "bytes": 69366,
+            "sha256": "bd41909424c5765adf95e23fabc1e2da3b5da17cd70b888f533b113b55b643f7"
           }
         }
       }

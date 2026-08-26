@@ -61,6 +61,6 @@ The 42 repeated exact four-state sequence cycles are confined to their
 biological pair groups. Cell-line files remain access partitions, not
 train/test splits.
 
-The coordinate-like variant IDs and released `distance` support source oligo
-design joins. This repository does not assign them a uniform genome assembly
-or present them as independently validated loci.
+The source intends variant coordinates as hg19/GRCh37, as documented
+upstream. They and the released `distance` support source oligo design joins,
+but cohort-wide coordinates were not independently revalidated locally.

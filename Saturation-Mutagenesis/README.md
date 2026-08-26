@@ -27,9 +27,11 @@ For `oligomut == "m0"`, no saturation edit was applied. The published
 not match the background sequence; those baseline rows are valid by
 definition.
 
-Source `pos` is genomic-like metadata and is not the oligo index. Public
+Source `pos` is intended as an hg19/GRCh37 genomic position and is not the
+oligo index. Upstream documents that assembly intent, but cohort-wide
+coordinates were not independently revalidated locally. Public
 `mutation_position` is the released one-based position inside `sequence` for
-applied edits; no genome assembly is independently validated here.
+applied edits.
 
 The standard files contain 39 primary design, sequence, activity, effect, and
 emVar columns. Public `log2_skew` is the source `log2Skew`. Pass `--full` to

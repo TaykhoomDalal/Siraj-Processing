@@ -466,12 +466,15 @@ ASSAY_CONTRACTS = {
         },
         "coordinate_limitations": [
             (
-                "variant-like identifiers come from heterogeneous cohorts "
-                "without one uniform per-row assembly"
+                "source-intended genomic coordinates are hg19/GRCh37; "
+                "upstream documentation supplies this assembly intent, but "
+                "cohort-wide coordinates were not independently revalidated "
+                "locally"
             ),
             (
-                "hg38_variant is released source metadata and is not locally "
-                "re-derived or independently validated"
+                "variant_hg38 (published as hg38_variant) is source-provided "
+                "lifted metadata and was not locally re-derived or "
+                "independently revalidated"
             ),
         ],
     },
@@ -569,12 +572,14 @@ ASSAY_CONTRACTS = {
         },
         "coordinate_limitations": [
             (
-                "variant1 and variant2 are source-native coordinate-like "
-                "design identifiers without a validated uniform assembly"
+                "variant1 and variant2 are source-intended hg19/GRCh37 "
+                "design coordinates; upstream documents the assembly intent, "
+                "but cohort-wide coordinates were not independently "
+                "revalidated locally"
             ),
             (
                 "distance is source-released design metadata and is not "
-                "recomputed from assembly-validated loci"
+                "recomputed from locally revalidated loci"
             ),
         ],
     },
@@ -632,8 +637,10 @@ ASSAY_CONTRACTS = {
         },
         "coordinate_limitations": [
             (
-                "chrom and pos are source-native genomic-like metadata "
-                "without an independently validated assembly"
+                "chrom, pos, variant1, and variant2 are source-intended "
+                "hg19/GRCh37 coordinates; upstream documents the assembly "
+                "intent, but cohort-wide coordinates were not independently "
+                "revalidated locally"
             ),
             (
                 "pos is not an oligo index; mutation_position is one-based "

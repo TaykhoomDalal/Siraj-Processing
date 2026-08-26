@@ -67,7 +67,7 @@ Sequences have source-native lengths 189, 192, 197, 199, or 200 bases. All
 | `allele` | Background allele state; pair backgrounds can contain two characters. |
 | `variant1`, `variant2` | First and optional second source variant identifiers. |
 | `center_variant`, `window` | Centered source variant and oligo-window placement. |
-| `chrom`, `pos` | Source-native genomic-like metadata. This processing release does not independently validate a genome assembly, and `pos` is not an oligo index. |
+| `chrom`, `pos` | Source-intended hg19/GRCh37 genomic coordinate. The upstream release documents that assembly intent, but cohort-wide coordinates were not independently revalidated locally; `pos` is not an oligo index. |
 | `ref`, `alt`, `variant2_ref`, `variant2_alt` | Reference/alternate alleles for the first and optional second source variant. |
 | `mutation_position` | One-based edit position inside `sequence`; this is distinct from source `pos`. On `m0`, it is focal-variant metadata rather than an applied edit. |
 | `mutation_base` | Base present at `mutation_position` for applied mutations; focal reference metadata on `m0`. |
